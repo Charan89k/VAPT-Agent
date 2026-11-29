@@ -119,3 +119,20 @@ CREATE TABLE IF NOT EXISTS validation_proposals (
     cvss_rationale        TEXT,
     created_at            TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Append-only audit log (PRODUCTION_HARDENING Stage C): every run start, approve/deny,
+-- report draft, and settings change, with who/when/what. Immutable - the triggers below
+-- reject UPDATE/DELETE, so the trail cannot be rewritten. A settings-change row records
+-- only the field name that changed, NEVER the secret value.
+CREATE TABLE IF NOT EXISTS audit_log (
+    audit_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          TEXT NOT NULL DEFAULT (datetime('now')),
+    actor       TEXT NOT NULL,              -- who (authenticated principal), never 'anonymous'
+    action      TEXT NOT NULL,              -- run_start | approve | deny | report_draft | settings_update
+    target_id   TEXT,                       -- the target this concerns, if any
+    detail      TEXT                        -- JSON: tool/finding/approval id, field name - no secrets
+);
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+    BEGIN SELECT RAISE(FAIL, 'audit_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+    BEGIN SELECT RAISE(FAIL, 'audit_log is append-only'); END;

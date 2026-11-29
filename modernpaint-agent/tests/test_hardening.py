@@ -104,3 +104,18 @@ def test_json_formatter_redacts_message_and_fields(monkeypatch):
     line = JsonFormatter().format(rec)
     assert "abcd1234" not in line and "hunter2pass" not in line
     assert "***REDACTED***" in line
+
+
+# --- Stage B/C: audit log is append-only and never anonymous ---
+def test_audit_log_append_only_and_named(db):
+    from db import record_audit
+    record_audit(db, actor="Tester", action="approve", target_id="t", detail={"approval_id": 1})
+    row = db.execute("SELECT actor, action, detail FROM audit_log").fetchone()
+    assert row[0] == "Tester" and row[1] == "approve" and "approval_id" in row[2]
+    with pytest.raises(Exception):   # anonymous audit refused
+        record_audit(db, actor="  ", action="approve")
+    aid = db.execute("SELECT audit_id FROM audit_log").fetchone()[0]
+    with pytest.raises(Exception):   # immutable: no UPDATE
+        db.execute("UPDATE audit_log SET actor='x' WHERE audit_id=?", (aid,)); db.commit()
+    with pytest.raises(Exception):   # immutable: no DELETE
+        db.execute("DELETE FROM audit_log WHERE audit_id=?", (aid,)); db.commit()
