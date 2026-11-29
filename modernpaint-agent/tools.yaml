@@ -216,3 +216,220 @@ phase_7_dependency:
     timeout_seconds: 300
     output_format: json
     required_binary: "OWASP Dependency-Check"
+
+# ============================================================================
+# Overnight build (BUILD_TONIGHT.md Section 6): thick-client + stego suite.
+# Every entry is declarative. The broker checks required_binary only by trying
+# to run it: a missing tool fails cleanly (non-zero exit, logged), it does NOT
+# fabricate a result. The one [P] path that needs NO external binary -
+# lsb_custom_analyze (PIL/numpy) - is backed by a real script and runs tonight.
+# ============================================================================
+
+# --- phase_2_static extensions ---
+phase_2_static_ext:
+  - name: floss_strings
+    description: "Static + obfuscated/stack strings (FLOSS auto-deobfuscates). Reveals hardcoded keys/markers."
+    command_template: "floss --no-color \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "FLOSS (mandiant/flare-floss)"
+
+  - name: radare2_analyze
+    description: "Native static analysis: auto-analyse, imports, strings (aa;ii;iz). Native targets only."
+    command_template: "r2 -q -c \"aa;ii;iz\" \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 300
+    output_format: text
+    required_binary: "radare2 / rizin"
+    condition: "technology == 'native'"
+
+  - name: de4dot_deobfuscate
+    description: ".NET deobfuscation - only if recon confirms .NET and an obfuscator is present."
+    command_template: "de4dot \"{exe_path}\" -o \"{output_path}\""
+    params: [exe_path, output_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 180
+    output_format: files
+    required_binary: "de4dot"
+    condition: "technology == 'dotnet'"
+
+# --- [P] DLL hijacking / binary planting (CWE-427) ---
+phase_5_dll_hijack:
+  - name: dllspy_scan
+    description: "Scan the app's module load / search order for hijackable (plantable) DLLs."
+    command_template: "DLLSpy.exe \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "DLLSpy"
+
+  - name: robber_scan
+    description: "Static scan of an executable for DLL-hijacking candidates (unsafe imports / search order)."
+    command_template: "Robber.exe \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "Robber"
+
+  - name: procmon_dll_search
+    description: >
+      Parse an already-captured ProcMon CSV for the app's DLL search: flag Load Image /
+      CreateFile on *.dll that return NAME NOT FOUND inside a writable directory
+      (plantable -> CWE-427). Uses present ProcMon evidence; needs no new binary.
+    command_template: "python scripts/procmon_dll_search.py --csv \"{csv_path}\" --app-dir \"{app_dir}\""
+    params: [csv_path, app_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 120
+    output_format: json
+
+# --- Memory inspection ---
+phase_memory:
+  - name: memory_dump_strings
+    description: >
+      Read the live target process's committed memory (ReadProcessMemory, same-user, no
+      external binary) and grep for secret-like strings (passphrase/key/token). Read-only.
+    command_template: "python scripts/mem_strings.py --pid {pid} --min-len {min_len}"
+    params: [pid, min_len]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 180
+    output_format: json
+
+# --- [P] Steganography / steganalysis (WSL or Linux node; os: any for custom Python) ---
+phase_stego:
+  - name: lsb_custom_analyze
+    description: >
+      [P] Custom LSB steganalysis (PIL/numpy, os: any, no external binary): pull the LSB
+      plane as bytes, compute bit-plane + histogram/entropy stats, and attempt ASCII
+      payload recovery. Proves CWE-311/312 when an embedded known secret is recoverable
+      with no passphrase. Pass --expect "" to only analyse.
+    command_template: "python scripts/lsb_analyze.py --image \"{image}\" --expect \"{expect}\""
+    params: [image, expect]
+    os: any
+    risk: low
+    approval: false
+    timeout_seconds: 120
+    output_format: json
+
+  - name: zsteg_scan
+    description: "[P] LSB steganalysis for PNG/BMP; detects/extracts hidden data (via WSL)."
+    command_template: "wsl zsteg -a \"{image}\""
+    params: [image]
+    os: linux
+    risk: low
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "zsteg (gem)"
+
+  - name: stegexpose_batch
+    description: "[P] Batch LSB steganalysis (RS / Sample Pairs / Chi-square / Primary Sets)."
+    command_template: "java -jar \"{stegexpose_jar}\" \"{image_dir}\""
+    params: [stegexpose_jar, image_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 300
+    output_format: text
+    required_binary: "StegExpose.jar + Java"
+
+  - name: stegseek_crack
+    description: "[P] Fast dictionary attack on steghide-protected carriers (via WSL). Weak passphrase -> CWE-521/916."
+    command_template: "wsl stegseek \"{image}\" \"{wordlist}\""
+    params: [image, wordlist]
+    os: linux
+    risk: medium
+    approval: false
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "stegseek"
+
+  - name: stegdetect_scan
+    description: "JPEG steganalysis (jsteg / jphide / outguess) via WSL."
+    command_template: "wsl stegdetect \"{image}\""
+    params: [image]
+    os: linux
+    risk: low
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "stegdetect"
+
+  - name: aletheia_detect
+    description: "ML/deep-learning steganalysis + payload estimation (via WSL)."
+    command_template: "wsl aletheia auto \"{image}\""
+    params: [image]
+    os: linux
+    risk: low
+    approval: false
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "Aletheia"
+
+  - name: binwalk_extract
+    description: "Carve appended/embedded files from a carrier (via WSL). Appended-data leakage / hidden files."
+    command_template: "wsl binwalk -e \"{image}\""
+    params: [image]
+    os: linux
+    risk: low
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "binwalk"
+
+  - name: exiftool_meta
+    description: "Metadata inspection (EXIF / comment fields) for secret/metadata leakage (CWE-212)."
+    command_template: "exiftool \"{image}\""
+    params: [image]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 60
+    output_format: text
+    required_binary: "exiftool"
+
+# --- Crafted-input fuzzing (benign; inside the isolated VM only) ---
+phase_fuzz:
+  - name: craft_carrier
+    description: >
+      Generate a benign crafted/malformed carrier (oversize, truncated header, or an
+      embedded path-traversal output name) into the evidence workspace, for input-handling
+      and extract-path tests. Writes only inside the authorised workspace.
+    command_template: "python scripts/craft_carrier.py --kind {kind} --out \"{out_path}\""
+    params: [kind, out_path]
+    os: any
+    risk: medium
+    approval: false
+    timeout_seconds: 60
+    output_format: json
+
+  - name: run_crafted_input
+    description: >
+      Feed a crafted carrier to the app in the isolated VM and record observed behaviour
+      (reject / accept / crash + exit code). x64dbg attach for crash triage is a separate,
+      approval-gated step.
+    command_template: "python scripts/run_crafted_input.py --test-id {test_id} --exe \"{exe_path}\" --file \"{file_path}\""
+    params: [test_id, exe_path, file_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 90
+    output_format: json
