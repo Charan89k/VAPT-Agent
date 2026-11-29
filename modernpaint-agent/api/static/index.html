@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VAPT Assessment Console</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#272b34; --fg:#e6e8ec; --muted:#9aa3b2;
+          --accent:#5aa0ff; --det:#c9a227; --rep:#3fb950; --fp:#8b949e; }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--fg);
+      font:14px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex;
+           align-items:baseline; gap:14px; }
+  h1 { font-size:16px; margin:0; } .sub { color:var(--muted); font-size:12px; }
+  main { padding:18px 20px; max-width:1100px; }
+  .rail { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:18px; }
+  .rail span { background:var(--panel); border:1px solid var(--line); border-radius:14px;
+               padding:3px 10px; font-size:12px; color:var(--muted); }
+  .cards { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+          padding:12px 16px; min-width:120px; } .card b { font-size:22px; display:block; }
+  .card small { color:var(--muted); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+            padding:14px 16px; margin-bottom:18px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted);
+       margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:6px 8px;
+          border-bottom:1px solid var(--line); vertical-align:top; } th { color:var(--muted); font-weight:600; }
+  tr.f { cursor:pointer; } tr.f:hover { background:#1d212a; }
+  .badge { font-size:11px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); }
+  .Detected { color:var(--det); border-color:var(--det); }
+  .Reproduced,.Validated { color:var(--rep); border-color:var(--rep); }
+  .False.positive,.Informational { color:var(--fp); }
+  #detail { white-space:pre-wrap; font:12px/1.5 ui-monospace,Menlo,monospace; color:var(--muted); }
+  .empty { color:var(--muted); font-style:italic; }
+  button { background:#223; color:var(--fg); border:1px solid var(--line); border-radius:6px;
+           padding:3px 10px; cursor:pointer; } button:hover { border-color:var(--accent); }
+  .note { color:var(--muted); font-size:12px; margin-top:4px; }
+</style>
+</head>
+<body>
+<header><h1>VAPT Assessment Console</h1><span class="sub">read-only · nothing is confirmed or submitted here</span></header>
+<main>
+  <div class="rail" id="rail"></div>
+  <div class="cards" id="cards"></div>
+
+  <section><h2>Findings</h2><div id="findings"></div>
+    <div id="detailWrap" style="display:none;margin-top:12px"><h2>Detail</h2><div id="detail"></div></div>
+  </section>
+
+  <section><h2>Approval queue</h2><div id="approvals"></div>
+    <div class="note">Approving runs the gated tool once. A reviewer name is required; the agent never approves.</div>
+  </section>
+
+  <section><h2>Recent tool runs</h2><div id="runs"></div></section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s==null?'':String(s)).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function j(u, opt){ const r = await fetch(u, opt); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
+
+async function load(){
+  const s = await j('/api/status');
+  $('#rail').innerHTML = s.phases.map(p=>`<span>${esc(p.id)} · ${esc(p.label)}</span>`).join('');
+  const bs = s.findings_by_status||{};
+  $('#cards').innerHTML = [
+    ['Findings', s.findings_total], ['Detected', bs.Detected||0],
+    ['Confirmed', (bs.Reproduced||0)+(bs.Validated||0)], ['Evidence', s.evidence],
+    ['Tool runs', s.tool_runs], ['Approvals pending', s.approvals_pending],
+  ].map(([k,v])=>`<div class="card"><b>${v}</b><small>${k}</small></div>`).join('');
+
+  const fs = await j('/api/findings');
+  $('#findings').innerHTML = fs.length ? `<table><tr><th>ID</th><th>Title</th><th>Status</th><th>CWE</th></tr>`+
+    fs.map(f=>`<tr class="f" data-id="${esc(f.finding_id)}"><td>${esc(f.finding_id)}</td><td>${esc(f.title)}</td>`+
+    `<td><span class="badge ${esc((f.status||'').replace(/ /g,'.'))}">${esc(f.status)}</span></td><td>${esc(f.cwe)}</td></tr>`).join('')+`</table>`
+    : '<div class="empty">No findings yet.</div>';
+  document.querySelectorAll('tr.f').forEach(tr=>tr.onclick=()=>detail(tr.dataset.id));
+
+  const ap = await j('/api/approvals/pending');
+  $('#approvals').innerHTML = ap.length ? `<table><tr><th>#</th><th>Tool</th><th>Phase</th><th></th></tr>`+
+    ap.map(a=>`<tr><td>${a.approval_id}</td><td>${esc(a.tool_name)}</td><td>${esc(a.phase)}</td>`+
+    `<td><button onclick="act(${a.approval_id},'approve')">Approve</button> `+
+    `<button onclick="act(${a.approval_id},'deny')">Deny</button></td></tr>`).join('')+`</table>`
+    : '<div class="empty">No pending approvals.</div>';
+
+  const rs = await j('/api/runs?limit=25');
+  $('#runs').innerHTML = rs.length ? `<table><tr><th>#</th><th>Tool</th><th>Phase</th><th>Exit</th><th>Start</th></tr>`+
+    rs.map(r=>`<tr><td>${r.run_id}</td><td>${esc(r.tool_name)}</td><td>${esc(r.phase)}</td><td>${r.exit_code??''}</td><td>${esc(r.start_time)}</td></tr>`).join('')+`</table>`
+    : '<div class="empty">No tool runs yet.</div>';
+}
+async function detail(id){
+  const d = await j('/api/findings/'+encodeURIComponent(id));
+  const p = d.proposals[0];
+  $('#detailWrap').style.display='block';
+  $('#detail').textContent =
+    `${d.finding.finding_id} — ${d.finding.title}\nStatus: ${d.finding.status}  CWE: ${d.finding.cwe}\n`+
+    `Location: ${d.finding.affected_location}\n\nDescription:\n${d.finding.description||''}\n\n`+
+    `PoC / steps:\n${d.finding.poc_steps||''}\n\n`+
+    `Evidence (${d.evidence.length}): ${d.evidence.map(e=>e.file_name).join(', ')||'none'}\n`+
+    (p?`\nLatest validation proposal (${p.model}): ${p.classification}`+
+       (p.cvss_vector?`  CVSS ${p.cvss_vector}`:'')+`\n${p.reasoning||''}`:'\nNo validation proposal yet.');
+  $('#detailWrap').scrollIntoView({behavior:'smooth'});
+}
+async function act(id, kind){
+  const reviewer = prompt('Reviewer name (required):'); if(!reviewer) return;
+  try{ const r = await j(`/api/approvals/${id}/${kind}`, {method:'POST',
+      headers:{'content-type':'application/json'}, body:JSON.stringify({reviewer})});
+    alert(`${kind}: ${r.status} by ${r.decided_by}`); load();
+  }catch(e){ alert('Failed: '+e.message); }
+}
+load().catch(e=>$('#cards').innerHTML='<div class="empty">Console error: '+esc(e.message)+'</div>');
+setInterval(()=>load().catch(()=>{}), 15000);
+</script>
+</body>
+</html>

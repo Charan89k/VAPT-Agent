@@ -139,4 +139,22 @@ live planting vector is the AppData runtime dir above.
   5 MP-DYN text-mode cases stay flagged `manual_required` (as `scripts/run_dyn_test.py`
   already returns) rather than faked.
 
+## Items 12 + 13 — Validation + Reporting sub-agents (pre-built, re-verified)
+
+Already built (prior session) in `scoring/validation_agent.py` and `reports/reporting_agent.py`;
+covered by `tests/test_agents.py`. Both only draft/propose - never Confirmed, never submit
+(gates 1+2). Live runs BLOCKED on `ANTHROPIC_API_KEY`.
+
+## Item 14 — Read-only web console (DONE, tested)
+
+`api/console.py` (FastAPI, `create_app(conn_factory)`), `api/static/index.html` dashboard.
+Read-only endpoints: `/api/status`, `/api/runs`, `/api/findings`, `/api/findings/{id}`,
+`/api/approvals/pending`; plus `POST /api/approvals/{id}/approve|deny` (require a reviewer
+name, delegate to `broker.approvals.decide` - the human's sign-off, never the agent's). The
+dashboard shows the phase rail, stat cards, findings table with per-finding detail (+evidence
++ latest validation proposal), the approval queue, and recent tool runs. Installed
+fastapi+uvicorn+httpx (added to requirements). 3 TestClient tests. Smoke-tested against the
+**live** workspace DB: 3 findings (DLL-HIJACK, PROCMON-01, WINSEC-INSTALL), 70 tool runs,
+1 pending approval, `/` serves the dashboard (200). Run: `python -m api.console` -> :8777.
+
 ---
