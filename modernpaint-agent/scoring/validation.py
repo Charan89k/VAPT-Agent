@@ -36,6 +36,16 @@ def list_for_review(db_conn: sqlite3.Connection) -> list[dict]:
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
+def latest_proposal(db_conn: sqlite3.Connection, finding_id: str) -> dict | None:
+    """The Validation Agent's most recent proposal for a finding (advisory only)."""
+    cur = db_conn.execute(
+        "SELECT * FROM validation_proposals WHERE finding_id=? ORDER BY proposal_id DESC LIMIT 1",
+        (finding_id,),
+    )
+    row = cur.fetchone()
+    return dict(zip([c[0] for c in cur.description], row)) if row else None
+
+
 def _require(value: str | None, what: str) -> str:
     if not (value or "").strip():
         raise ValueError(f"{what} is required.")
@@ -76,12 +86,17 @@ def confirm(
     finding_id: str,
     reviewer: str,
     reproduction_note: str,
-    evidence_path: Path,
+    evidence_path: Path | None = None,
     captured_at: datetime | None = None,
     cvss_vector: str | None = None,
     cvss_rationale: str | None = None,
+    cvss_from_proposal: bool = False,
 ) -> dict:
     """Mark a Detected finding Reproduced on a human's evidence, then score it.
+
+    evidence_path may be omitted when the finding already has evidence (e.g.
+    captured with `python -m evidence.screenshot`). cvss_from_proposal takes the
+    Validation Agent's proposed vector, which the reviewer is accepting by name.
 
     Everything that can fail (inputs, evidence file, CVSS vector) is checked
     before the status changes, so a confirm never half-applies and a finding is
@@ -90,19 +105,35 @@ def confirm(
     reviewer = _require(reviewer, "reviewer (the human confirming)")
     reproduction_note = _require(reproduction_note, "reproduction note (steps + expected vs. actual + impact)")
     category = _detected_category(db_conn, finding_id)
-    evidence_path = Path(evidence_path)
-    if not evidence_path.is_file():
-        raise ValueError(f"Evidence file not found: {evidence_path}. No evidence = no completion.")
+    if cvss_from_proposal:
+        if cvss_vector:
+            raise ValueError("Use either --cvss-vector or --cvss-from-proposal, not both.")
+        proposal = latest_proposal(db_conn, finding_id)
+        if not proposal or not proposal["cvss_vector"]:
+            raise ValueError(f"No proposed CVSS vector for '{finding_id}'. Run scoring.validation_agent "
+                             f"or pass --cvss-vector and --cvss-rationale.")
+        cvss_vector = proposal["cvss_vector"]
+        cvss_rationale = (f"Proposed by {proposal['model']} (proposal #{proposal['proposal_id']}), "
+                          f"accepted by {reviewer}: {proposal['cvss_rationale']}")
+    if evidence_path is None:
+        if not db_conn.execute("SELECT 1 FROM evidence WHERE finding_id=?", (finding_id,)).fetchone():
+            raise ValueError(f"'{finding_id}' has no evidence. Pass --evidence <file> or capture one with "
+                             f"python -m evidence.screenshot {finding_id}. No evidence = no completion.")
+    else:
+        evidence_path = Path(evidence_path)
+        if not evidence_path.is_file():
+            raise ValueError(f"Evidence file not found: {evidence_path}. No evidence = no completion.")
     _check_vector(category, cvss_vector, cvss_rationale)
 
-    # shortcut: defaults captured_at to the evidence file's mtime; for a screenshot
-    # the human should pass the exact time visible in the image (Section 7).
-    when = captured_at or datetime.fromtimestamp(evidence_path.stat().st_mtime, tz=timezone.utc)
-
-    evidence = save_evidence(
-        db_conn, target, finding_id, evidence_path, captured_at=when,
-        description=f"Human reproduction evidence ({reviewer})",
-    )
+    evidence = None
+    if evidence_path is not None:
+        # shortcut: defaults captured_at to the evidence file's mtime; for a screenshot
+        # the human should pass the exact time visible in the image (Section 7).
+        when = captured_at or datetime.fromtimestamp(evidence_path.stat().st_mtime, tz=timezone.utc)
+        evidence = save_evidence(
+            db_conn, target, finding_id, evidence_path, captured_at=when,
+            description=f"Human reproduction evidence ({reviewer})",
+        )
     scored = score_finding(db_conn, finding_id, category, cvss_vector, cvss_rationale)
     db_conn.execute(
         "UPDATE findings SET status='Reproduced', reviewer=?, poc_steps=?, "

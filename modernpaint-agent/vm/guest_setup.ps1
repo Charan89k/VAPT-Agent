@@ -7,7 +7,7 @@
 
     (D: is whatever letter the MPPAYLOAD CD got; the script finds it itself.)
 
-    1. Copies ModernPaint.exe to C:\ModernPaint\ and refuses to continue unless its
+    1. Copies ModernPaint.exe to C:\Program Files\ModernPaint\ and refuses to continue unless its
        SHA-256 matches the hash recorded on the Linux host (no tampered copy).
     2. Marks that copy read-only (the agent must never modify the exe).
     3. Copies the agent to C:\vapt-agent (never overwrites an existing .env).
@@ -15,7 +15,9 @@
 #>
 $ErrorActionPreference = "Stop"
 
-$AppDir   = "C:\ModernPaint"
+# Program Files, not C:\: a new folder at the root of C: inherits "Authenticated
+# Users: Modify", which made our own lab setup look like an app vulnerability.
+$AppDir   = "C:\Program Files\ModernPaint"
 $ExePath  = Join-Path $AppDir "ModernPaint.exe"
 $AgentDir = "C:\vapt-agent"
 

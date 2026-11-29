@@ -84,6 +84,9 @@ class ToolRegistry:
 
 
 _PARAM_TOKEN = re.compile(r"\{(\w+)\}")
+# Values are pasted into a shell=True command (cmd.exe -> PowerShell). These break
+# out of its quoting; some values (file names in the app's dirs) are app-controlled.
+_UNSAFE_VALUE = re.compile(r"""['"`$%&|;<>^\r\n]""")
 
 
 def validate_params(tool: ToolDef, params: dict) -> None:
@@ -101,6 +104,13 @@ def validate_params(tool: ToolDef, params: dict) -> None:
         raise ValueError(
             f"Param mismatch for tool '{tool.name}': missing={missing}, unexpected={extra}"
         )
+
+    for name, value in params.items():
+        if _UNSAFE_VALUE.search(str(value)):
+            raise ValueError(
+                f"Param '{name}' for tool '{tool.name}' contains a shell metacharacter; "
+                f"refusing to run it: {value!r}"
+            )
 
     template_tokens = set(_PARAM_TOKEN.findall(tool.command_template))
     if template_tokens != required:

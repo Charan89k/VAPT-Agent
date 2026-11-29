@@ -11,8 +11,8 @@ display_name: "Modern Paint"
 # Where vm/guest_setup.ps1 places the hash-verified, read-only copy inside the
 # assessment VM. If Phase 1-2 shows ModernPaint.exe is an installer, update
 # app_dir to the real install directory after installing it in the VM.
-exe_path: "C:\\ModernPaint\\ModernPaint.exe"
-app_dir: "C:\\ModernPaint"
+exe_path: "C:\\Program Files\\ModernPaint\\ModernPaint.exe"
+app_dir: "C:\\Program Files\\ModernPaint"
 
 # ModernPaint.exe is a thin launcher that unpacks the real app here and runs
 # from it. Phases 2/4/5/7 scan this too via target.scan_roots (set after Phase 1

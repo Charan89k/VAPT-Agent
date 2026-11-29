@@ -5,3 +5,5 @@ python-dotenv>=1.0.0
 reportlab>=4.0
 # Phase 8 scoring: cvss provides CVSS4 (verified v4.0 support: base_score + severities()).
 cvss>=3.0
+# Screenshot evidence (evidence/screenshot.py): PIL.ImageGrab.
+pillow>=10.0

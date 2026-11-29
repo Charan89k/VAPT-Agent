@@ -19,6 +19,7 @@ import sqlite3
 from broker.registry import ToolRegistry
 from broker.tool_broker import execute_tool
 from config import Target
+from db import record_detected
 
 # Text-ish files worth reading for secrets. Binaries/images are skipped.
 CANDIDATE_EXTS = {
@@ -47,13 +48,18 @@ def run(target: Target, db_conn: sqlite3.Connection, registry: ToolRegistry) -> 
                                  "tool_run_id": listing["run_id"]})
 
         for fpath in files:
-            read = execute_tool("read_text_file", {"file_path": fpath}, db_conn, registry, target)
+            try:
+                read = execute_tool("read_text_file", {"file_path": fpath}, db_conn, registry, target)
+            except ValueError as exc:  # broker refused a shell-unsafe file name
+                results["candidates_reviewed"].append({"file": fpath, "refused": str(exc)})
+                print(f"[Phase 5] NOT READ (unsafe file name, review by hand): {fpath}")
+                continue
             content = (read.get("stdout") or "")[:MAX_READ_BYTES]
             hits = _scan_secrets(content)
             results["candidates_reviewed"].append({"file": fpath, "secret_hits": list(hits)})
             if hits:
                 finding = _secret_finding(target, fpath, hits, read)
-                _record_finding(db_conn, finding)
+                record_detected(db_conn, finding)
                 results["findings_detected"].append(finding["finding_id"])
                 print(f"[Phase 5] SECRET-LIKE content in {fpath}: {', '.join(hits)}")
 
@@ -108,16 +114,3 @@ def _secret_finding(target: Target, fpath: str, hits: set[str], read: dict) -> d
             f"raw: {read['raw_output_path']}). Confirm the matched value is a real secret."
         ),
     }
-
-
-def _record_finding(db_conn: sqlite3.Connection, finding: dict) -> None:
-    db_conn.execute(
-        "INSERT OR REPLACE INTO findings "
-        "(finding_id, title, status, category, affected_location, cwe, description, poc_steps) "
-        "VALUES (?, ?, 'Detected', ?, ?, ?, ?, ?)",
-        (
-            finding["finding_id"], finding["title"], finding["category"],
-            finding["affected_location"], finding.get("cwe", "N/A"),
-            finding["description"], finding["poc_steps"],
-        ),
-    )

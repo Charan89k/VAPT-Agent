@@ -20,6 +20,7 @@ from pathlib import Path
 from broker.registry import ToolRegistry
 from broker.tool_broker import execute_tool
 from config import Target
+from db import record_detected
 
 
 def run(target: Target, db_conn: sqlite3.Connection, registry: ToolRegistry) -> dict:
@@ -47,7 +48,7 @@ def run(target: Target, db_conn: sqlite3.Connection, registry: ToolRegistry) -> 
                                  "tool_run_id": run_result["run_id"]})
         for v in vulns:
             finding = _dep_finding(target, root, v, run_result, report)
-            _record_finding(db_conn, finding)
+            record_detected(db_conn, finding)
             results["findings_detected"].append(finding["finding_id"])
         print(f"[Phase 7] {root}: {len(vulns)} vulnerable component(s)")
 
@@ -97,16 +98,3 @@ def _dep_finding(target: Target, root: str, v: dict, run_result: dict, report: P
             f"and verify its version against the cited CVE(s)."
         ),
     }
-
-
-def _record_finding(db_conn: sqlite3.Connection, finding: dict) -> None:
-    db_conn.execute(
-        "INSERT OR REPLACE INTO findings "
-        "(finding_id, title, status, category, affected_location, cve, cwe, description, poc_steps) "
-        "VALUES (?, ?, 'Detected', ?, ?, ?, ?, ?, ?)",
-        (
-            finding["finding_id"], finding["title"], finding["category"],
-            finding["affected_location"], finding.get("cve", "N/A"),
-            finding.get("cwe", "N/A"), finding["description"], finding["poc_steps"],
-        ),
-    )

@@ -18,11 +18,14 @@ from pathlib import Path
 from config import LOCAL_FINDING_NOTICE, Target
 
 
-def _next_sequence_number(db_conn: sqlite3.Connection, finding_id: str) -> int:
-    row = db_conn.execute(
-        "SELECT COUNT(*) FROM evidence WHERE finding_id = ?", (finding_id,)
-    ).fetchone()
-    return (row[0] or 0) + 1
+def _free_evidence_path(db_conn: sqlite3.Connection, target: Target, suffix: str) -> Path:
+    """Next <project>_Evidence_NN path. NN is project-wide (the name has no
+    finding id), and an existing file is never reused, so nothing is overwritten."""
+    seq = db_conn.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] + 1
+    dest_dir = target.folders["screenshots"]
+    while (path := dest_dir / f"{target.project_id}_Evidence_{seq:02d}{suffix}").exists():
+        seq += 1
+    return path
 
 
 def _sha256(path: Path) -> str:
@@ -61,13 +64,10 @@ def save_evidence(
             "in the screenshot, per the OFFPST evidence requirements."
         )
 
-    seq = _next_sequence_number(db_conn, finding_id)
-    dest_dir = target.folders["screenshots"]
-    dest_dir.mkdir(parents=True, exist_ok=True)
-
-    suffix = source_file.suffix or ".png"
-    file_name = f"{target.project_id}_Evidence_{seq:02d}{suffix}"
-    dest_path = dest_dir / file_name
+    source_file = Path(source_file)
+    target.folders["screenshots"].mkdir(parents=True, exist_ok=True)
+    dest_path = _free_evidence_path(db_conn, target, source_file.suffix or ".png")
+    file_name = dest_path.name
 
     shutil.copy2(source_file, dest_path)
     file_hash = _sha256(dest_path)

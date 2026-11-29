@@ -19,14 +19,26 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).parent
 TARGETS_DIR = REPO_ROOT / "targets"
 TOOLS_YAML_PATH = REPO_ROOT / "tools.yaml"
 SCHEMA_PATH = REPO_ROOT / "schema.sql"
 
-ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
-ORCHESTRATOR_MODEL = os.environ.get("ORCHESTRATOR_MODEL", "claude-sonnet-5-5")
+# ANTHROPIC_API_KEY lives only in .env / the environment; the SDK reads it itself.
+load_dotenv(REPO_ROOT / ".env")
+ORCHESTRATOR_MODEL = os.environ.get("ORCHESTRATOR_MODEL", "claude-opus-5-5")
+
+
+def api_client():
+    """Anthropic client for the agents; fails clearly when no key is configured
+    (the SDK otherwise raises a bare TypeError on the first request)."""
+    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        raise ValueError(f"No ANTHROPIC_API_KEY set. Add it to {REPO_ROOT / '.env'} "
+                         f"(see .env.example); never put it in a YAML file.")
+    import anthropic
+    return anthropic.Anthropic()
 
 LOCAL_FINDING_NOTICE = "N/A — Local Windows application vulnerability."
 

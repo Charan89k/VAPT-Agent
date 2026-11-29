@@ -89,7 +89,7 @@ ORDER BY c.base_score DESC;
 
 -- Section 14 stage 3: gated tool calls persist here instead of aborting the run,
 -- so a human (CLI now, a console POST later) approves or denies from one place.
--- Approving re-invokes execute_tool(approved=True) for that one tool call.
+-- Approving records the decision; the requesting phase re-run executes the tool once.
 CREATE TABLE IF NOT EXISTS approvals (
     approval_id   INTEGER PRIMARY KEY AUTOINCREMENT,
     tool_name     TEXT NOT NULL,              -- the gated tool (approval:true in tools.yaml)
@@ -101,4 +101,21 @@ CREATE TABLE IF NOT EXISTS approvals (
     decided_at    TEXT,
     decided_by    TEXT,                        -- who approved/denied (never a default)
     tool_run_id   INTEGER REFERENCES tool_runs(run_id) ON DELETE SET NULL
+);
+
+-- Validation Agent (scoring/validation_agent.py): Claude's PROPOSED triage of a
+-- Detected finding. A proposal never changes findings.status - only a named human
+-- running validation_cli confirm/reject does (CLAUDE.md Sections 9, 15).
+CREATE TABLE IF NOT EXISTS validation_proposals (
+    proposal_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    finding_id            TEXT NOT NULL REFERENCES findings(finding_id) ON DELETE CASCADE,
+    model                 TEXT NOT NULL,
+    classification        TEXT NOT NULL
+                          CHECK (classification IN ('Confirmed','Suspected','False positive','Informational')),
+    evidence_demonstrates INTEGER NOT NULL,   -- 1 if the evidence shows it actually reproducing
+    reasoning             TEXT NOT NULL,
+    missing_evidence      TEXT,               -- what a human still has to capture/prove
+    cvss_vector           TEXT,               -- proposed CVSS:4.0 vector, parsed OK, or NULL
+    cvss_rationale        TEXT,
+    created_at            TEXT NOT NULL DEFAULT (datetime('now'))
 );

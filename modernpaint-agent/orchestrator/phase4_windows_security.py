@@ -19,6 +19,7 @@ import sqlite3
 from broker.registry import ToolRegistry
 from broker.tool_broker import execute_tool
 from config import Target
+from db import record_detected
 
 # Principals whose WRITE access to an executable directory is a planting risk:
 # broad local groups and the interactive user. Matched against what AccessChk prints.
@@ -47,7 +48,7 @@ def run(target: Target, db_conn: sqlite3.Connection, registry: ToolRegistry) -> 
 
         if risky:
             finding = _planting_finding(target, root, risky, run_result)
-            _record_finding(db_conn, finding)
+            record_detected(db_conn, finding)
             results["findings_detected"].append(finding["finding_id"])
 
     db_conn.commit()
@@ -99,16 +100,3 @@ def _planting_finding(target: Target, root: str, risky: list[dict], run_result: 
 
 def _root_tag(root: str) -> str:
     return "RUNTIME" if "runtime" in root.lower() or "appdata" in root.lower() else "INSTALL"
-
-
-def _record_finding(db_conn: sqlite3.Connection, finding: dict) -> None:
-    db_conn.execute(
-        "INSERT OR REPLACE INTO findings "
-        "(finding_id, title, status, category, affected_location, cwe, description, poc_steps) "
-        "VALUES (?, ?, 'Detected', ?, ?, ?, ?, ?)",
-        (
-            finding["finding_id"], finding["title"], finding["category"],
-            finding["affected_location"], finding.get("cwe", "N/A"),
-            finding["description"], finding["poc_steps"],
-        ),
-    )
