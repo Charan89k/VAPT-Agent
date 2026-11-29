@@ -1,0 +1,7 @@
+pyyaml>=6.0
+anthropic>=0.40.0
+python-dotenv>=1.0.0
+# Phase 9 reporting: reportlab (pure-Python PDF, no native deps on Windows).
+reportlab>=4.0
+# Phase 8 scoring: cvss provides CVSS4 (verified v4.0 support: base_score + severities()).
+cvss>=3.0

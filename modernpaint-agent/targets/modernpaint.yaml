@@ -1,0 +1,39 @@
+# Target profile: ModernPaint.exe (CERT-In OFFPST Testbed 2)
+# This is the FIRST target used to build and validate the agent. The agent
+# itself (orchestrator, broker, tools.yaml, schema) is written to be
+# target-agnostic - adding a new application (e.g. Testbed 1 "AI Browser")
+# later means dropping a new file in this targets/ folder, NOT rewriting
+# the agent. See targets/README.md.
+
+target_id: modernpaint
+display_name: "Modern Paint"
+
+# Where vm/guest_setup.ps1 places the hash-verified, read-only copy inside the
+# assessment VM. If Phase 1-2 shows ModernPaint.exe is an installer, update
+# app_dir to the real install directory after installing it in the VM.
+exe_path: "C:\\ModernPaint\\ModernPaint.exe"
+app_dir: "C:\\ModernPaint"
+
+# ModernPaint.exe is a thin launcher that unpacks the real app here and runs
+# from it. Phases 2/4/5/7 scan this too via target.scan_roots (set after Phase 1
+# confirmed the launcher re-execs from %LOCALAPPDATA%\ModernPaint\runtime).
+runtime_dir: "C:\\Users\\chara\\AppData\\Local\\ModernPaint\\runtime"
+exe_name: "ModernPaint"                      # used for process matching
+
+# Unknown until Phase 1-2 recon actually runs. Do not assume - this is set
+# by the agent itself after detect_it_easy / sigcheck run, not hand-edited.
+technology: "unknown"   # will become 'dotnet' or 'native'
+
+# Per-target evidence naming + isolated workspace (so running against a
+# second target later never mixes its evidence/DB with this one's).
+project_id: "TLI-MP-2026-001"
+workspace_root: "C:\\TLI_OFFPST\\ModernPaint"
+
+# Network scope guardrail (handbook: "Use Nmap only against authorised
+# testbed addresses"). Leave empty until confirmed - the broker refuses any
+# network-scope tool call while this is empty.
+authorised_testbed_ips: []
+
+# OFFPST-specific framing this target falls under.
+offpst_testbed_number: 2
+report_deadline: "2026-12-06T23:59:59+05:30"

@@ -1,0 +1,218 @@
+# Tool registry for the VAPT AI Assessment Agent (target-agnostic).
+# ModernPaint.exe is the first target this registry is validated against,
+# but every tool below takes exe_path/app_dir/etc. as runtime params, not
+# hardcoded ModernPaint paths - so it's reusable for future targets (see
+# targets/README.md).
+# The orchestrator (Claude) may only ever select a tool BY NAME from this file.
+# The broker (broker/tool_broker.py) is the only thing that reads this file and
+# actually builds/executes a command. Never let the orchestrator construct a
+# free-form shell string — it fills `{params}` placeholders in a template below,
+# and the broker validates those params before substitution.
+#
+# risk: low | medium | high   -> high requires approval: true regardless of the flag below
+# approval: true               -> broker pauses for human sign-off before executing
+
+phase_1_discovery:
+  - name: get_process_info
+    description: "Find the running ModernPaint process (name, PID, path)."
+    command_template: "powershell -NoProfile -Command \"Get-Process | Where-Object {$_.Path -like '*{exe_name}*'} | Select-Object Id,ProcessName,Path | ConvertTo-Json\""
+    params: [exe_name]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: json
+
+  - name: get_file_hash
+    description: "SHA-256 of the supplied executable, for the evidence record."
+    command_template: "powershell -NoProfile -Command \"Get-FileHash -Path '{exe_path}' -Algorithm SHA256 | ConvertTo-Json\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: json
+
+  - name: get_file_properties
+    description: "File size, version info, modification date."
+    command_template: "powershell -NoProfile -Command \"Get-Item '{exe_path}' | Select-Object Length,LastWriteTime,VersionInfo | ConvertTo-Json -Depth 4\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: json
+
+phase_2_static:
+  - name: detect_it_easy
+    description: "Identify executable format, runtime (.NET vs native), packing/signing."
+    command_template: "diec.exe -j \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 60
+    output_format: json
+    required_binary: "diec.exe (Detect It Easy CLI)"
+
+  - name: sigcheck
+    description: "Digital signature / publisher verification."
+    command_template: "powershell -NoProfile -Command \"Get-AuthenticodeSignature -FilePath '{exe_path}' | Format-List * | Out-String\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: text
+
+  - name: list_app_files
+    description: "Enumerate all files in the application directory (DLLs, config, etc.)."
+    command_template: "powershell -NoProfile -Command \"Get-ChildItem -Path '{app_dir}' -Recurse -File | Select-Object FullName,Extension,Length,LastWriteTime | ConvertTo-Json\""
+    params: [app_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: json
+
+  - name: ilspy_decompile
+    description: ".NET decompilation — use only if phase_2 recon confirms .NET runtime."
+    command_template: "ilspycmd \"{exe_path}\" -o \"{output_dir}\""
+    params: [exe_path, output_dir]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 120
+    output_format: files
+    required_binary: "ilspycmd (ILSpy CLI)"
+    condition: "technology == 'dotnet'"
+
+  - name: ghidra_headless_analyze
+    description: "Native binary static analysis — use only if phase_2 recon confirms native (non-.NET) runtime."
+    command_template: "analyzeHeadless \"{project_dir}\" ModernPaintProject -import \"{exe_path}\" -deleteProject"
+    params: [project_dir, exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 300
+    output_format: text
+    required_binary: "Ghidra headless analyzer"
+    condition: "technology == 'native'"
+
+phase_3_dynamic:
+  - name: procmon_start_capture
+    description: "Start Process Monitor capture, filtered to the ModernPaint process."
+    # Start-Process detaches ProcMon (no inherited stdout/stderr pipes), so the broker's
+    # subprocess.run returns instead of hanging on a long-lived child. /WaitForIdle
+    # blocks until the capture is actually running before test cases start.
+    command_template: 'powershell -NoProfile -Command "Start-Process -FilePath Procmon.exe -ArgumentList ''/AcceptEula /Quiet /Minimized /BackingFile \"{pml_path}\"''" && Procmon.exe /WaitForIdle'
+    params: [pml_path]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 60
+    output_format: none
+
+  - name: procmon_stop_and_export
+    description: "Stop capture and export the .PML to a readable CSV for parsing."
+    # Start-Process -Wait: same pipe-inheritance hang as the start step otherwise.
+    command_template: 'powershell -NoProfile -Command "Start-Process -Wait -FilePath Procmon.exe -ArgumentList ''/Terminate''; Start-Process -Wait -FilePath Procmon.exe -ArgumentList ''/OpenLog \"{pml_path}\" /SaveAs \"{csv_path}\"''"'
+    params: [pml_path, csv_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 900  # exporting an unfiltered multi-GB PML takes minutes
+    output_format: csv
+
+  - name: run_dynamic_test_case
+    description: >
+      Run one of the 8 hard-coded MP-DYN input-validation test cases against the
+      application (empty input, special chars, boundary length, invalid numeric,
+      invalid filename, unsupported format, harmless unexpected text, invalid
+      file contents). The orchestrator passes {test_id} and {input_payload};
+      the broker logs the app's observed behaviour (crash / error / accepted).
+    command_template: "python scripts/run_dyn_test.py --test-id {test_id} --exe \"{exe_path}\" --payload-b64 \"{input_payload}\""
+    params: [test_id, exe_path, input_payload]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 60
+    output_format: json
+
+phase_5_storage:
+  - name: read_text_file
+    description: "Read a (bounded) text file's content for local-storage/secret inspection."
+    command_template: "powershell -NoProfile -Command \"Get-Content -Path '{file_path}' -TotalCount 2000 -ErrorAction Stop | Out-String\""
+    params: [file_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 20
+    output_format: text
+
+phase_4_windows_security:
+  - name: accesschk_directory
+    description: "Check effective permissions on the application install directory."
+    command_template: "accesschk64.exe -accepteula -uwdqs \"{app_dir}\""
+    params: [app_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: text
+    required_binary: "AccessChk (Sysinternals)"
+
+  - name: accesschk_registry
+    description: "Check effective permissions on an application registry key."
+    command_template: "accesschk64.exe -accepteula -kuwdqs \"{registry_path}\""
+    params: [registry_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: text
+    required_binary: "AccessChk (Sysinternals)"
+
+phase_6_network:
+  - name: tcpview_snapshot
+    description: "Snapshot of active TCP connections associated with the ModernPaint process."
+    command_template: "powershell -NoProfile -Command \"Get-NetTCPConnection | Where-Object {$_.OwningProcess -eq {pid}} | ConvertTo-Json\""
+    params: [pid]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: json
+
+  - name: nmap_authorised_scan
+    description: "Service/version scan of a SPECIFIC port on the authorised testbed IP only. NEVER an unscoped or external target."
+    command_template: "nmap -sV -p {port} {authorised_testbed_ip}"
+    params: [port, authorised_testbed_ip]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 120
+    output_format: text
+    scope_restriction: "authorised_testbed_ip MUST be validated against the approved scope list before execution."
+
+  - name: wireshark_capture
+    description: "Capture traffic for a fixed duration to inspect application communication."
+    command_template: "tshark -i {interface} -a duration:{duration_seconds} -w \"{pcap_path}\""
+    params: [interface, duration_seconds, pcap_path]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 180
+    output_format: pcapng
+
+phase_7_dependency:
+  - name: dependency_check
+    description: "Scan for known-vulnerable third-party components."
+    command_template: "dependency-check.bat --scan \"{app_dir}\" --format JSON --out \"{output_dir}\""
+    params: [app_dir, output_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 300
+    output_format: json
+    required_binary: "OWASP Dependency-Check"
