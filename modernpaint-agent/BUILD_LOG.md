@@ -240,4 +240,28 @@ templates ready.
 Net tool status: **7 installed** (zsteg, FLOSS, radare2, exiftool, Robber, DLLSpy,
 StegExpose) + the Phase 1-9 built-ins; **4 deferred** (Linux-only, need WSL/Linux node).
 
+## WSL1 + stegseek (2026-11-30) — DONE
+
+After the VM recovery, set up WSL **without** Hyper-V (WSL1, so no VM Platform launch, no
+reboot): installed the WSL runtime from the offline MSI (`wsl.3.0.5.0.x64.msi`, kernel 6.18),
+`wsl --set-default-version 1`, and imported Ubuntu 22.04 as a WSL1 distro named **`vapt`**
+(`wsl --import vapt C:\WSL\vapt <ubuntu-base rootfs> --version 1`).
+
+**stegseek 0.6 installed** in `vapt` (`/usr/local/bin/stegseek`) via the official .deb.
+`tools.yaml` `stegseek_crack` rewired to `wsl -d vapt stegseek "{image}" "{wordlist}"`
+(os: windows; callers pass `/mnt/c/...` WSL paths). Verified: the broker-style invocation
+runs stegseek and reads `/mnt/c` paths. Live crack is still the GUI-gated attack #3 (needs a
+real steghide carrier from the app). Registry loads clean (35 tools).
+
+Pain notes: my earlier host-side timeouts kept killing `apt` mid-install, which left dpkg
+broken; and **binwalk** drags in `python3-dev` whose postinst wedged dpkg under WSL1 - so
+binwalk was dropped and the distro re-imported clean for a stegseek-only install.
+
+Still deferred: **binwalk** (python3-dev breaks dpkg under WSL1 - use a Linux node or WSL2),
+**stegdetect**/**aletheia** (not needed for the [P] cases; native zsteg + stegseek + StegExpose
+cover LSB and passphrase cracking). WSL2 was deliberately avoided - nested Hyper-V made the VM
+unstable.
+
+Net tool status now: **8 installed** (+ stegseek) + built-ins; **3 deferred**.
+
 ---

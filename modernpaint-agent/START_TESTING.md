@@ -61,8 +61,9 @@ same tool set on that box. No agent code changes — it's target-agnostic.
 ## 7. Tool status (this VM)
 
 Installed: zsteg, FLOSS, radare2, exiftool, Robber, DLLSpy, StegExpose, DIE, AccessChk,
-Procmon, Ghidra (JDK 25). Deferred (Linux-only, need a WSL distro or Linux node):
-stegseek, binwalk, stegdetect, aletheia.
+Procmon, Ghidra (JDK 25), **stegseek** (WSL1 distro `vapt`; call it with `/mnt/c/...` paths,
+e.g. `wsl -d vapt stegseek /mnt/c/TLI_OFFPST/.../carrier.jpg /mnt/c/.../wordlist.txt`).
+Deferred (Linux-only, not needed for the [P] cases): binwalk, stegdetect, aletheia.
 
 ## 8. Not done / for after 6 Dec (production hardening)
 

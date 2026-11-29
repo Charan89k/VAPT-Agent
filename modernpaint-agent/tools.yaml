@@ -352,15 +352,19 @@ phase_stego:
     required_binary: "StegExpose.jar + Java"
 
   - name: stegseek_crack
-    description: "[P] Fast dictionary attack on steghide-protected carriers (via WSL). Weak passphrase -> CWE-521/916."
-    command_template: "wsl stegseek \"{image}\" \"{wordlist}\""
+    description: >
+      [P] Fast dictionary attack on steghide-protected carriers (stegseek 0.6 in the WSL1
+      distro 'vapt'). Weak/crackable passphrase -> CWE-521/916. Pass {image} and {wordlist}
+      as WSL paths (e.g. /mnt/c/TLI_OFFPST/.../carrier.jpg) - the C: drive is mounted at
+      /mnt/c inside the distro.
+    command_template: "wsl -d vapt stegseek \"{image}\" \"{wordlist}\""
     params: [image, wordlist]
-    os: linux
+    os: windows
     risk: medium
     approval: false
     timeout_seconds: 600
     output_format: text
-    required_binary: "stegseek"
+    required_binary: "stegseek (installed in WSL1 distro 'vapt')"
 
   - name: stegdetect_scan
     description: "JPEG steganalysis (jsteg / jphide / outguess) via WSL."
