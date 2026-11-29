@@ -29,6 +29,9 @@ from cvss import CVSS4
 
 from config import ORCHESTRATOR_MODEL, Target, api_client, load_target
 from db import get_connection
+from logging_setup import get_logger, log_event
+
+_log = get_logger(__name__)
 
 MAX_FILE_CHARS = 100_000            # per cited file; truncation is marked, never silent
 MAX_IMAGE_BYTES = 5 * 1024 * 1024   # API limit per image
@@ -171,6 +174,8 @@ def propose(db: sqlite3.Connection, target: Target, finding_id: str, client, mod
         fallbacks="default",  # on a safety-classifier decline, retry on the routed fallback model
         messages=[{"role": "user", "content": gather(db, target, finding_id)}],
     )
+    log_event(_log, "agent_call", agent="validation", finding_id=finding_id,
+              model=getattr(response, "model", model), stop_reason=response.stop_reason)
     if response.stop_reason == "refusal":
         category = getattr(response.stop_details, "category", None)
         raise ValueError(f"Claude declined to assess '{finding_id}' (category={category}).")

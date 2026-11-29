@@ -19,6 +19,10 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 
+from logging_setup import get_logger, log_event
+
+_log = get_logger(__name__)
+
 
 def _params_json(params: dict) -> str:
     return json.dumps(params, sort_keys=True)
@@ -69,6 +73,8 @@ def decide(db_conn: sqlite3.Connection, approval_id: int, approve: bool, decided
         (status, datetime.now(timezone.utc).isoformat(), decided_by.strip(), approval_id),
     )
     db_conn.commit()
+    log_event(_log, "approval_decision", approval_id=approval_id, status=status,
+              decided_by=decided_by.strip())
     return status
 
 

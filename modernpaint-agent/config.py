@@ -42,6 +42,54 @@ def api_client():
 
 LOCAL_FINDING_NOTICE = "N/A — Local Windows application vulnerability."
 
+
+class ConfigError(Exception):
+    """A target/environment misconfiguration caught at startup, before any tool runs."""
+
+
+def has_api_key() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+
+
+def validate_target(target: "Target", registry=None, *, require_api_key: bool = False,
+                    check_paths: bool = True) -> list[str]:
+    """Fail loudly at startup on a misconfiguration; return non-fatal warnings.
+
+    Raises ConfigError (listing every problem) when:
+      - the target's exe_path or app_dir does not exist (check_paths; skip off-host
+        where the Windows paths are not mounted), or
+      - require_api_key and no ANTHROPIC_API_KEY/ANTHROPIC_AUTH_TOKEN is set.
+
+    Warnings (returned, not raised): network-scope tools are in the registry while
+    authorised_testbed_ips is empty - they will refuse to run until scope is set
+    (the broker enforces this at run time; this is the early heads-up). The
+    deterministic phases need no API key, so require_api_key defaults False; the
+    agents and the settings API pass True.
+    """
+    errors: list[str] = []
+    if check_paths:
+        if not Path(target.exe_path).exists():
+            errors.append(f"exe_path does not exist: {target.exe_path}")
+        if not Path(target.app_dir).exists():
+            errors.append(f"app_dir does not exist: {target.app_dir}")
+    if require_api_key and not has_api_key():
+        errors.append("ANTHROPIC_API_KEY is not set (add it to .env or the environment; "
+                      "see .env.example). The agentic flow cannot run without it.")
+    if errors:
+        raise ConfigError(
+            f"Target '{target.target_id}' failed startup validation:\n  - "
+            + "\n  - ".join(errors))
+
+    warnings: list[str] = []
+    if registry is not None:
+        scope_tools = sorted(t.name for t in (registry.get(n) for n in registry.all_names())
+                             if t.scope_restriction)
+        if scope_tools and not target.authorised_testbed_ips:
+            warnings.append(
+                f"network-scope tools {scope_tools} are registered but "
+                f"authorised_testbed_ips is empty; they will refuse to run until it is set.")
+    return warnings
+
 FOLDER_NAMES = {
     "prep": "01_Testbed_Preparation",
     "discovery": "02_Application_Discovery",

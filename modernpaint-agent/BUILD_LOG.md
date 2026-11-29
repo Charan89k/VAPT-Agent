@@ -264,4 +264,38 @@ unstable.
 
 Net tool status now: **8 installed** (+ stegseek) + built-ins; **3 deferred**.
 
+## PRODUCTION HARDENING (branch `hardening`) — Stage A DONE
+
+Section 0 safety net: tagged **`mvp-working`** on the last MVP commit, branched
+**`mvp-working-backup`**, all hardening on branch **`hardening`**. `main`/`mvp-working`
+untouched as the 6-Dec fallback.
+
+**Stage A — reliability (no human input needed), all committed, 57 tests pass:**
+- A1 `config.validate_target()` — fails loudly at startup on a missing exe_path/app_dir
+  (and ANTHROPIC_API_KEY when `require_api_key=True`); returns a warning when network-scope
+  tools exist but `authorised_testbed_ips` is empty. Wired into the orchestrator startup.
+- A2 structured JSON logging (`logging_setup.py`) with **mandatory secret redaction** (the
+  live key, `sk-ant-*`, and any secret-named field are scrubbed from message AND extra
+  fields). Three audit events wired: `tool_run` (broker), `approval_decision` (approvals),
+  `agent_call` (validation agent). `setup_logging()` at the orchestrator entrypoint.
+- A3 transient-spawn retry in the broker (`_run_with_retry`): a flaky spawn (OSError) retries
+  with backoff; a timeout or non-zero exit is recorded as-is, never retried; total spawn
+  failure records a failed `tool_run` instead of crashing. API-call retries come from the
+  Anthropic SDK's own `max_retries`.
+- A4 safety-rail tests (`tests/test_hardening.py`, 10 tests): approval gate raises
+  `ApprovalRequired`; scope gate raises `ScopeViolation` (bad IP and empty-scope); technology
+  `condition` mismatch refused; `validate_params` rejects missing/extra; `validate_target`
+  raises on bad paths / missing key and warns on empty scope; **log redaction** proven
+  (message + fields). (The "validation agent only proposes, never Confirmed" and "reporting
+  never sends" gates are covered in `tests/test_agents.py`.)
+- A5 secrets hygiene: `.env` gitignored (+ root `.gitignore` belt-and-suspenders), `.env.example`
+  extended (NVD_API_KEY, DATABASE_URL, VAPT_LOG_LEVEL), no `.env` tracked, fail-fast via A1.
+
+**Stages B and C need your input (per the spec's "stop and tell me"):**
+- **Stage B (Postgres)** needs a Postgres instance + `DATABASE_URL` provisioned (human). The
+  dual SQLite/Postgres layer can be built and tested on SQLite without it, but the Postgres
+  parity run needs a live DB.
+- **Stage C (web console write side)** needs the **auth model decision** (shared approver
+  token vs basic RBAC) before building authed approve/deny/run + the settings API.
+
 ---

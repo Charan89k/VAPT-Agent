@@ -22,7 +22,8 @@ from __future__ import annotations
 import argparse
 
 from broker.registry import ToolRegistry
-from config import load_target
+from config import ConfigError, load_target, validate_target
+from logging_setup import setup_logging
 from db import get_connection
 from orchestrator import (
     phase1_discovery,
@@ -43,9 +44,16 @@ def main():
     parser.add_argument("--approve", action="store_true", help="Human sign-off for approval-gated steps (e.g. Phase 3 ProcMon capture). Never set this unattended.")
     args = parser.parse_args()
 
+    setup_logging()
     target = load_target(args.target)
     target.ensure_workspace_exists()
     registry = ToolRegistry()
+    try:
+        for _w in validate_target(target, registry):
+            print(f"[config] WARNING: {_w}")
+    except ConfigError as exc:
+        print(f"[config] {exc}")
+        raise SystemExit(2)
     db_conn = get_connection(target)
 
     print(f"=== VAPT Agent | target={target.target_id} ({target.display_name}) ===")

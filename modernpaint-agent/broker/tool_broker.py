@@ -29,6 +29,9 @@ from pathlib import Path
 
 from broker.registry import ToolDef, ToolRegistry, validate_params
 from config import Target
+from logging_setup import get_logger, log_event
+
+_log = get_logger(__name__)
 
 
 class ApprovalRequired(Exception):
@@ -119,21 +122,7 @@ def execute_tool(
     run_id = cur.lastrowid
     db_conn.commit()
 
-    try:
-        proc = subprocess.run(
-            command,
-            shell=True,  # tools.yaml templates are trusted, author-controlled strings;
-                         # params are validated against an exact-match set before substitution
-            capture_output=True,
-            text=True,
-            timeout=tool.timeout_seconds,
-        )
-        exit_code = proc.returncode
-        stdout, stderr = proc.stdout, proc.stderr
-    except subprocess.TimeoutExpired as e:
-        exit_code = -1
-        stdout = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
-        stderr = f"TIMEOUT after {tool.timeout_seconds}s: {e}"
+    exit_code, stdout, stderr = _run_with_retry(command, tool)
 
     end = datetime.now(timezone.utc)
     output_path = _save_raw_output(run_id, tool, stdout, stderr, target)
@@ -144,6 +133,10 @@ def execute_tool(
     )
     db_conn.commit()
 
+    log_event(_log, "tool_run", run_id=run_id, tool=tool.name, phase=tool.phase,
+              risk=tool.risk, exit_code=exit_code, approved_by="human" if approved else None,
+              duration_s=round((end - start).total_seconds(), 2), params=json.dumps(params))
+
     return {
         "run_id": run_id,
         "tool_name": tool.name,
@@ -153,6 +146,38 @@ def execute_tool(
         "duration_seconds": (end - start).total_seconds(),
         "raw_output_path": str(output_path),
     }
+
+
+_MAX_ATTEMPTS = 3  # transient OSError (e.g. a flaky spawn) is retried; a non-zero exit is NOT
+
+
+def _run_with_retry(command: str, tool: ToolDef) -> tuple[int, str, str]:
+    """Run the command, retrying only TRANSIENT spawn failures (OSError) with backoff.
+    A timeout or a non-zero exit is a real result, recorded as-is, never retried. If
+    every attempt fails to even spawn, a failed tool_run is recorded, not a crash."""
+    import time
+
+    last_err = ""
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        try:
+            proc = subprocess.run(
+                command,
+                shell=True,  # tools.yaml templates are trusted, author-controlled strings;
+                             # params are validated against an exact-match set before substitution
+                capture_output=True,
+                text=True,
+                timeout=tool.timeout_seconds,
+            )
+            return proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired as e:
+            stdout = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+            return -1, stdout, f"TIMEOUT after {tool.timeout_seconds}s: {e}"
+        except OSError as e:
+            last_err = f"{type(e).__name__}: {e}"
+            log_event(_log, "tool_spawn_retry", tool=tool.name, attempt=attempt, error=last_err)
+            if attempt < _MAX_ATTEMPTS:
+                time.sleep(0.5 * attempt)
+    return -1, "", f"SPAWN FAILED after {_MAX_ATTEMPTS} attempts: {last_err}"
 
 
 def _save_raw_output(run_id: int, tool: ToolDef, stdout: str, stderr: str, target: Target) -> Path:
