@@ -76,4 +76,20 @@ Backing scripts (needs no missing binary; all verified in VM):
 Binary-blocked (wired, run deferred to morning install): floss, radare2, de4dot, DLLSpy,
 Robber, zsteg, StegExpose, stegseek, stegdetect, Aletheia, binwalk, exiftool.
 
+## Item 5 — Research sub-agent (DONE, tested; live run needs API key)
+
+`agents/research_agent.py`: Claude ingests the workspace evidence (static summaries +
+tool logs, raw CSV skipped) + the live tool catalogue, and returns a prioritised
+hypothesis list - per hypothesis a CWE, affected location, PoC steps, and the exact
+next `proposed_tool` + `proposed_params` from the registry. Each is written as a
+`findings` row status **Detected** (`db.record_detected`); it never writes past Detected
+(gate 1). Unknown proposed tools are flagged in poc_steps, not trusted. Same Claude-call
+shape as the validation agent (output_config effort high, json_schema, server-side
+fallback, refusal/max_tokens guards). 3 fake-client tests added to test_agents.py.
+
+Full suite: **43 passed** in VM.
+
+Live run is BLOCKED on `ANTHROPIC_API_KEY` (not in `.env`; `config.api_client()` raises a
+clear error). Same blocker for the validation + reporting agents' live runs.
+
 ---

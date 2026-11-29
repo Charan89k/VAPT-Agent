@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from agents import research_agent
 from db import record_detected
 from evidence.evidence_writer import save_evidence
 from reports import reporting_agent
@@ -140,3 +141,56 @@ def test_reporting_agent_drafts_only_confirmed_findings(env):
     data = reporting_agent.draft(db, target, _FakeClient(drafted), "m")
     assert [w["finding_id"] for w in data["findings"]] == ["F"]
     assert (target.folders["final_report"] / "TLI-TEST-001_OFFPST_Report_DRAFT.pdf").exists()
+
+
+# --- Research agent (agents/research_agent.py) ---
+
+def _hyps_payload():
+    return {"hypotheses": [
+        {"slug": "DLL-HIJACK", "title": "DLL hijacking", "category": "Privilege / code exec",
+         "cwe": "CWE-427", "affected_location": "C:\\Program Files\\ModernPaint",
+         "description": "Unsigned native exe in a writable dir.", "poc_steps": "Plant marker DLL, relaunch.",
+         "proposed_tool": "procmon_dll_search", "proposed_params": {"csv_path": "x.csv", "app_dir": "C:\\x"},
+         "priority": 1},
+        {"slug": "PAYLOAD-RECOVERY", "title": "Recoverable payload", "category": "Crypto",
+         "cwe": "CWE-311", "affected_location": "carrier.png", "description": "LSB plaintext.",
+         "poc_steps": "Embed secret, LSB-analyse.", "proposed_tool": "lsb_custom_analyze",
+         "proposed_params": {"image": "c.png", "expect": "SECRET"}, "priority": 2},
+    ]}
+
+
+def test_research_agent_writes_detected_hypotheses(env):
+    db, target = env
+    target.technology = "native"
+    target.exe_path = "C:\\x\\ModernPaint.exe"
+    client = _FakeClient(_hyps_payload())
+    rows = research_agent.propose(db, target, client, "claude-opus-5-5", write=True)
+    assert len(rows) == 2
+    # ranked by priority, ids prefixed with target_id, all status Detected
+    assert rows[0]["finding_id"] == "t-DLL-HIJACK"
+    statuses = {fid: db.execute("SELECT status FROM findings WHERE finding_id=?", (fid,)).fetchone()[0]
+                for fid in ("t-DLL-HIJACK", "t-PAYLOAD-RECOVERY")}
+    assert set(statuses.values()) == {"Detected"}
+    # the proposed tool is persisted into poc_steps for the broker/human to run
+    poc = db.execute("SELECT poc_steps FROM findings WHERE finding_id='t-DLL-HIJACK'").fetchone()[0]
+    assert "procmon_dll_search" in poc
+
+
+def test_research_agent_dry_run_writes_nothing(env):
+    db, target = env
+    target.technology = "native"
+    target.exe_path = "C:\\x\\ModernPaint.exe"
+    client = _FakeClient(_hyps_payload())
+    research_agent.propose(db, target, client, "claude-opus-5-5", write=False)
+    assert db.execute("SELECT COUNT(*) FROM findings WHERE finding_id LIKE 't-%'").fetchone()[0] == 0
+
+
+def test_research_agent_flags_unknown_tool(env):
+    db, target = env
+    target.technology = "native"
+    target.exe_path = "C:\\x\\ModernPaint.exe"
+    payload = {"hypotheses": [{"slug": "X", "title": "t", "category": "c", "cwe": "CWE-1",
+               "affected_location": "l", "description": "d", "poc_steps": "p",
+               "proposed_tool": "not_a_real_tool", "proposed_params": {}, "priority": 1}]}
+    rows = research_agent.propose(db, target, _FakeClient(payload), "claude-opus-5-5", write=True)
+    assert "NOT IN REGISTRY" in rows[0]["poc_steps"]
