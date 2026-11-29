@@ -327,4 +327,37 @@ Not done (needs you / Stage D): the live Postgres parity run (provision + `DATAB
 `POST /runs` trigger endpoint (belongs with the Stage D job queue so a long run doesn't block the
 API); richer RBAC if you want per-user instead of a shared token.
 
+## FINISH_MODERNPAINT Part A — status (on `main`)
+
+Autonomous build tasks to finish the Testbed-2 assessment. Done so far:
+
+- **A1 static-extract miner** (`scripts/static_extract.py`, committed). Pulls ASCII/UTF-16
+  strings + radare2 imports from the exe and writes per-category candidate files under
+  `03_Static_Analysis/static_review_*.txt`. IMPORTANT finding: on this 56 MB binary (bundled
+  runtimes) string matches are pure noise ("token", "SHA-1" everywhere), so it is **review-only**
+  - it does NOT auto-assert findings (a false positive costs exam points). Only real PE imports
+  would become Detected leads (none matched here). So it surfaces leads for human/agent triage
+  without polluting the findings table.
+- **A6 coverage checklist** (`scripts/coverage_check.py`, committed). The master-list proxy:
+  maps findings to the 9-phase + stego vuln categories. Current: **2/13 covered** (DLL-hijack +
+  writable-dir). The 11 GAPs are the stego classes, input-validation, crypto, memory, metadata,
+  signing, network, deps - almost all are GUI-gated (Part B desktop) or need the agentic flow
+  (API key). Run `python -m scripts.coverage_check` to see gaps at a glance.
+- **A4 research `--dry-run`** already exists (built earlier in `agents/research_agent.py`): prints
+  the hypothesis list without spending tokens; fires live the moment the key is present.
+- **A9** the reject path already exists - `python -m orchestrator.validation_cli reject
+  modernpaint-WINSEC-INSTALL --by "<name>" --reason "..."`. I did NOT auto-run it: per the
+  standing gate, confirming/rejecting a finding stays a human action. Run that one line to record
+  it as considered-and-dismissed.
+
+Remaining Part A (not started - each needs real work; best done in a fresh session so context is
+clean): **A2** build the benign marker DLL (install MinGW in the VM, compile a DLL that only writes
+a timestamped file on load, stage it to plant); **A3** the guided desktop-proof harness (one near-
+one-click script per `[P]` attack); **A5** report §10 completeness pass (manpower/standards/tools-
+used tables, EPSS column); **A7** clean-snapshot bootstrap script; **A8** NVD wiring for Phase 7
+(read `NVD_API_KEY`, degrade with a clear note - Phase 7 already prints a graceful "blocked: no NVD
+report" so this is a small tweak). A2 and A3 are the highest exam value of what's left.
+
+Gates held throughout: no finding asserted/confirmed/rejected from code; nothing auto-submitted.
+
 ---
