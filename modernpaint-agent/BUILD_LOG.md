@@ -361,3 +361,43 @@ report" so this is a small tweak). A2 and A3 are the highest exam value of what'
 Gates held throughout: no finding asserted/confirmed/rejected from code; nothing auto-submitted.
 
 ---
+
+## FINISH_MODERNPAINT Part A - A2/A3/A5/A7/A8 (on `main`, 2026-11-30)
+
+Continued Part A. A1/A4/A6/A9 already handled (above). Remaining autonomous items done:
+
+- **A2 benign marker DLL** (`vm/marker_dll/dllhijack_marker.c` + `build_marker.ps1`). Installed a
+  MinGW toolchain in the VM (`winget install BrechtSanders.WinLibs.POSIX.UCRT`; the app is x64 Qt).
+  The DLL is Win32-only (kernel32+user32, no CRT): on `DLL_PROCESS_ATTACH` it writes ONE timestamped
+  `dllhijack_proof_<ts>.txt` (banner + local time + host process image + PID) into the evidence proof
+  dir and returns - no network/registry/spawn/persistence. `build_marker.ps1` compiles it under a
+  system-DLL name (default `UxTheme.dll`) and STAGES it to `08_Vulnerability_Findings/dll_hijack_staged/`
+  - it never plants it. Removes the compiler blocker for `modernpaint-DLL-HIJACK` (CWE-427); planting +
+  relaunch stays the human desktop step.
+- **A3 guided desktop-proof harness** (`scripts/proof_harness.py` + 5 `proof_*.py`). Shared harness:
+  ensure-Detected -> print staged setup -> print the ONE GUI action -> keypress -> optional automated
+  recovery on screen -> timestamped screenshot (`evidence/screenshot.py`) + evidence row + repro note,
+  then prints the exact `validation_cli confirm` line (never confirms). Scripts: `proof_dll_hijack`
+  (plant staged DLL + relaunch), `proof_lsb_recover` (embed -> LSB recovery via `scripts/lsb_analyze.py`,
+  CWE-312), `proof_stegseek` (weak passphrase crack via `wsl -d vapt stegseek`, CWE-521), `proof_path_
+  traversal` (crafted output-name via `scripts/craft_carrier.py`, CWE-22), `proof_mp_dyn` (the 5
+  text-mode MP-DYN cases). Desktop time drops to "do one action, press Enter."
+- **A5 report §10 completeness** (`reports/phase9_report.py`). Added a Part-1 tables block that renders
+  even with 0 confirmed: Technical Manpower (placeholder Name/Designation/Mobile for TLI), Standards/
+  Frameworks/Scoring Systems, Vulnerable Parameters/Locations (from all findings), and Tools Used
+  (auto-populated from `tools.yaml`, marked Ran Yes/No from `tool_runs`). Confirmed-findings summary
+  now carries an EPSS column, shown only where a CVE exists (never invented).
+- **A7 clean-snapshot bootstrap** (`vm/clean_bootstrap.sh`). One command: probe SSH -> ensure
+  `C:\vapt-agent` -> `vm/sync.sh` -> run deterministic phases `1,2,4,5,7,9` in the VM -> print the
+  DRAFT PDF path. No GUI/approval phases; nothing submitted.
+- **A8 NVD wiring for Phase 7** (`orchestrator/phase7_dependency.py`, `tools.yaml`). Phase 7 reads
+  `NVD_API_KEY` from env/`.env`, writes it to an ephemeral properties file (`nvd.api.key=...`, deleted
+  after the run) passed via a new `--propertyfile` arg, so the key never enters the stored command, DB,
+  log, or git. When the key is absent it says so in a clear `blocked: ... NVD_API_KEY is not set` note
+  instead of a bare failure.
+
+Gates: benign PoC only (marker DLL writes a text file and nothing else); CVSS honest (DLL-hijack is
+local untrusted-search-path `AV:L`, not a privesc Critical); no finding confirmed/rejected from code;
+secrets stay in `.env` only. pytest green in the VM after sync.
+
+---

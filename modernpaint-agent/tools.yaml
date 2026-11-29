@@ -208,8 +208,11 @@ phase_6_network:
 phase_7_dependency:
   - name: dependency_check
     description: "Scan for known-vulnerable third-party components."
-    command_template: "dependency-check.bat --scan \"{app_dir}\" --format JSON --out \"{output_dir}\""
-    params: [app_dir, output_dir]
+    # {propertyfile} carries the NVD API key via a properties file (nvd.api.key),
+    # so the key never lands in the stored command/params. phase7 writes it to a
+    # temp file (deleted after) and passes its path; empty-but-present when no key.
+    command_template: "dependency-check.bat --scan \"{app_dir}\" --format JSON --out \"{output_dir}\" --propertyfile \"{propertyfile}\""
+    params: [app_dir, output_dir, propertyfile]
     os: windows
     risk: low
     approval: false
