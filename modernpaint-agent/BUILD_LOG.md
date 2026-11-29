@@ -219,4 +219,25 @@ Installed the missing offensive/stego binaries in the VM (execution policy block
 So the Windows-native + stego [P] tools are ready; only the Linux-only stego tools
 (stegseek/stegdetect/aletheia/binwalk) wait on a WSL distro.
 
+## WSL attempt (2026-11-30) — DEFERRED, VM recovered
+
+Tried to set up WSL for the 4 Linux-only stego tools. In this nested KVM VM it proved
+hostile: enabling the WSL + VirtualMachinePlatform features required a reboot, and the
+nested Hyper-V launch left the VM extremely slow and SSH-unreachable. Backed it out
+(`bcdedit /set hypervisorlaunchtype off`) to restore stability. During the churn the
+`sshd` Windows service registration was lost; re-registered it by hand
+(`sc.exe create sshd binPath= "...\OpenSSH\sshd.exe" start= auto`) and set it
+**Automatic** so it survives reboots. VM is now healthy: CPU idle, Hyper-V off, all 7
+installed tools intact, agent + DB intact.
+
+**Decision: locked in without WSL.** The 4 Linux-only tools (stegseek, binwalk,
+stegdetect, aletheia) are secondary - native zsteg already covers the main `[P]` stego
+case. They remain a documented post-deadline task: install a WSL distro (`wsl --import`
+a rootfs, or a reboot-tolerant window for `wsl --install`), or run them on a separate
+Linux node and point `stego_node` at it. Their `tools.yaml` entries keep the `wsl ...`
+templates ready.
+
+Net tool status: **7 installed** (zsteg, FLOSS, radare2, exiftool, Robber, DLLSpy,
+StegExpose) + the Phase 1-9 built-ins; **4 deferred** (Linux-only, need WSL/Linux node).
+
 ---
