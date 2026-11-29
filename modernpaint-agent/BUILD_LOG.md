@@ -298,4 +298,33 @@ untouched as the 6-Dec fallback.
 - **Stage C (web console write side)** needs the **auth model decision** (shared approver
   token vs basic RBAC) before building authed approve/deny/run + the settings API.
 
+### Update — you chose "Build B+C now on SQLite"
+
+**Stage B (DONE on SQLite; Postgres built, unverified).** `db.get_connection` now selects the
+backend by `DATABASE_URL`: unset/sqlite -> SQLite (default, unchanged, zero risk); postgres://
+-> `db_backend.py` (a thin adapter that accepts the same `?`/`:name` queries + translates the
+schema). Added the append-only **`audit_log`** table (immutability enforced by SQLite triggers;
+REVOKE on Postgres) and `db.record_audit()`. `scripts/migrate.py` creates/verifies the schema on
+either backend (ran clean on SQLite: 7/7 tables). The Postgres path is BUILT but NOT verified -
+Stage B item 8 (a live parity run) must pass before switching a target to it; needs `psycopg`
+and a real `DATABASE_URL` from you.
+
+**Stage C (DONE on SQLite).** Auth model chosen as a **shared approver token** (`VAPT_APPROVER_TOKEN`),
+fail-closed: write endpoints 503 if unset, 401 on a bad/absent token, 400 without an `X-Actor`
+(who). Approve/deny now require it and write an `audit_log` row. Added `GET /api/audit`, and the
+**Settings API**: `POST /api/settings` (authed; writes `ANTHROPIC_API_KEY`/`NVD_API_KEY`/
+`DATABASE_URL` to the VM's `.env` only - never the DB/log/git; validates the Anthropic key with one
+cheap test call and keeps the old key if it fails; audits the FIELD name only, never the value)
+and `GET /api/settings` (status only: set/unset + last4 + backend, never the value). Dashboard
+wired: token+actor prompt for approve/deny, a Settings form, settings status, and the audit trail.
+`tests/test_console.py` + `tests/test_hardening.py` cover auth fail-closed, audit append-only,
+settings status-only. **60 tests pass.**
+
+Gates still hold and got STRONGER: every Approve is now authenticated + audit-logged; the
+Validation agent still writes only proposals; nothing auto-submits. `mvp-working` tag untouched.
+
+Not done (needs you / Stage D): the live Postgres parity run (provision + `DATABASE_URL`); a
+`POST /runs` trigger endpoint (belongs with the Stage D job queue so a long run doesn't block the
+API); richer RBAC if you want per-user instead of a shared token.
+
 ---

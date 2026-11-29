@@ -44,10 +44,34 @@ def test_finding_detail_and_404(client):
     assert client.get("/api/findings/nope").status_code == 404
 
 
-def test_approval_requires_reviewer_then_approves(client):
-    assert client.post("/api/approvals/1/approve", json={"reviewer": "  "}).status_code == 400
-    r = client.post("/api/approvals/1/approve", json={"reviewer": "Tester"})
+_HDR = {"Authorization": "Bearer t0ken", "X-Actor": "Tester"}
+
+
+def test_approve_requires_auth(client, monkeypatch):
+    monkeypatch.delenv("VAPT_APPROVER_TOKEN", raising=False)
+    assert client.post("/api/approvals/1/approve").status_code == 503  # auth not configured
+    monkeypatch.setenv("VAPT_APPROVER_TOKEN", "t0ken")
+    assert client.post("/api/approvals/1/approve").status_code == 401  # no token
+    assert client.post("/api/approvals/1/approve",
+                       headers={"Authorization": "Bearer wrong", "X-Actor": "x"}).status_code == 401
+    assert client.post("/api/approvals/1/approve",
+                       headers={"Authorization": "Bearer t0ken"}).status_code == 400  # no X-Actor
+
+
+def test_approve_then_audited(client, monkeypatch):
+    monkeypatch.setenv("VAPT_APPROVER_TOKEN", "t0ken")
+    r = client.post("/api/approvals/1/approve", headers=_HDR)
     assert r.status_code == 200 and r.json()["status"] == "Approved"
-    # unknown / already-decided id -> 400, not a 500
-    assert client.post("/api/approvals/1/deny", json={"reviewer": "Tester"}).status_code == 400
-    assert client.get("/api/approvals/pending").json() == []
+    # already-decided -> 400, not a 500
+    assert client.post("/api/approvals/1/deny", headers=_HDR).status_code == 400
+    aud = client.get("/api/audit").json()
+    assert aud and aud[0]["action"] == "approve" and aud[0]["actor"] == "Tester"
+
+
+def test_settings_status_only_and_authed(client, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-abcd1234secret")
+    s = client.get("/api/settings").json()
+    assert s["anthropic_key"] == "set" and s["last4"] == "cret"
+    assert "sk-ant" not in str(s)  # never echoes the value
+    monkeypatch.setenv("VAPT_APPROVER_TOKEN", "t0ken")
+    assert client.post("/api/settings", json={"field": "NVD_API_KEY", "value": "x"}).status_code == 401

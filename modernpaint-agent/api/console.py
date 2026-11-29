@@ -15,14 +15,39 @@ in-memory DB and production injects the target workspace DB.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from broker.approvals import decide, list_pending
+from config import REPO_ROOT, has_api_key
+from db import record_audit
+from logging_setup import get_logger, log_event
+
+_log = get_logger(__name__)
+_ENV_PATH = REPO_ROOT / ".env"
+# Secrets never written to the DB/log/git; only ever to the VM's .env (OS-side).
+_SETTABLE = {"ANTHROPIC_API_KEY", "NVD_API_KEY", "DATABASE_URL"}
+
+
+def require_approver(authorization: str = Header(default=None),
+                     x_actor: str = Header(default=None)) -> str:
+    """Fail-closed auth for write endpoints. Checks a shared bearer token against
+    VAPT_APPROVER_TOKEN and requires a named actor (X-Actor) for the audit trail.
+    Read endpoints stay open on the local network; approve/deny/run/settings do not."""
+    expected = os.environ.get("VAPT_APPROVER_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(503, "approver auth is not configured (set VAPT_APPROVER_TOKEN).")
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    if token != expected:
+        raise HTTPException(401, "invalid or missing approver token.")
+    if not (x_actor or "").strip():
+        raise HTTPException(400, "X-Actor header (who is acting) is required for the audit log.")
+    return x_actor.strip()
 
 STATIC_DIR = Path(__file__).parent / "static"
 PHASES = [  # the rail the dashboard shows, in handbook order
@@ -36,6 +61,39 @@ def _rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict]:
     cur = conn.execute(sql, args)
     cols = [c[0] for c in cur.description]
     return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def _write_env(field: str, value: str) -> None:
+    """Upsert one KEY=value into the VM's .env (the only place a secret lands:
+    never the DB, never git). Other lines are preserved."""
+    lines = _ENV_PATH.read_text(encoding="utf-8").splitlines() if _ENV_PATH.exists() else []
+    out, done = [], False
+    for line in lines:
+        if line.strip().startswith(f"{field}=") or line.strip().startswith(f"{field} ="):
+            out.append(f"{field}={value}"); done = True
+        else:
+            out.append(line)
+    if not done:
+        out.append(f"{field}={value}")
+    _ENV_PATH.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _validate_anthropic_key(key: str) -> bool | None:
+    """One cheap test call so the operator knows the key works, without SSHing in.
+    Returns True/False, or None if the SDK isn't importable (can't check)."""
+    try:
+        import anthropic
+    except ImportError:
+        return None
+    try:
+        client = anthropic.Anthropic(api_key=key)
+        client.messages.create(model="claude-haiku-5-5", max_tokens=1,
+                               messages=[{"role": "user", "content": "hi"}])
+        return True
+    except anthropic.AuthenticationError:
+        return False
+    except Exception:  # network/other: don't block saving on a transient error
+        return None
 
 
 def create_app(conn_factory) -> FastAPI:
@@ -107,24 +165,69 @@ def create_app(conn_factory) -> FastAPI:
             c.close()
 
     @app.post("/api/approvals/{approval_id}/approve")
-    def approve(approval_id: int, reviewer: str = Body(..., embed=True)):
-        return _decide(approval_id, True, reviewer)
+    def approve(approval_id: int, actor: str = Depends(require_approver)):
+        return _decide(approval_id, True, actor)
 
     @app.post("/api/approvals/{approval_id}/deny")
-    def deny(approval_id: int, reviewer: str = Body(..., embed=True)):
-        return _decide(approval_id, False, reviewer)
+    def deny(approval_id: int, actor: str = Depends(require_approver)):
+        return _decide(approval_id, False, actor)
 
-    def _decide(approval_id: int, ok: bool, reviewer: str):
-        if not reviewer or not reviewer.strip():
-            raise HTTPException(400, "reviewer is required (no anonymous approvals)")
+    def _decide(approval_id: int, ok: bool, actor: str):
         c = _conn()
         try:
-            status = decide(c, approval_id, ok, reviewer.strip())
-            return {"approval_id": approval_id, "status": status, "decided_by": reviewer.strip()}
+            status = decide(c, approval_id, ok, actor)
+            record_audit(c, actor=actor, action="approve" if ok else "deny",
+                         detail={"approval_id": approval_id, "status": status})
+            return {"approval_id": approval_id, "status": status, "decided_by": actor}
+        except HTTPException:
+            raise
         except Exception as exc:  # unknown id / already decided -> 400, never a 500 stack
             raise HTTPException(400, str(exc))
         finally:
             c.close()
+
+    @app.get("/api/audit")
+    def audit(limit: int = 100):
+        c = _conn()
+        try:
+            return _rows(c, "SELECT audit_id, ts, actor, action, target_id, detail "
+                            "FROM audit_log ORDER BY audit_id DESC LIMIT ?", (min(limit, 1000),))
+        finally:
+            c.close()
+
+    @app.get("/api/settings")
+    def get_settings():
+        """Status only - never returns a secret value (write-only from the UI side)."""
+        key = os.environ.get("ANTHROPIC_API_KEY", "")
+        return {
+            "anthropic_key": "set" if key else "unset",
+            "last4": key[-4:] if len(key) >= 4 else None,
+            "nvd_key": "set" if os.environ.get("NVD_API_KEY") else "unset",
+            "database": "postgres" if os.environ.get("DATABASE_URL", "").strip()
+                        and not os.environ["DATABASE_URL"].startswith("sqlite") else "sqlite",
+        }
+
+    @app.post("/api/settings")
+    def set_settings(field: str = Body(..., embed=True), value: str = Body(..., embed=True),
+                     actor: str = Depends(require_approver)):
+        if field not in _SETTABLE:
+            raise HTTPException(400, f"unknown setting '{field}'. Settable: {sorted(_SETTABLE)}")
+        if not value.strip():
+            raise HTTPException(400, "value is required")
+        valid = None
+        if field == "ANTHROPIC_API_KEY":
+            valid = _validate_anthropic_key(value.strip())
+            if valid is False:
+                raise HTTPException(400, "the Anthropic key failed a test call; keeping the old key")
+        _write_env(field, value.strip())
+        os.environ[field] = value.strip()  # take effect for new runs without a restart
+        c = _conn()
+        try:  # audit records the FIELD only, never the value
+            record_audit(c, actor=actor, action="settings_update", detail={"field": field})
+        finally:
+            c.close()
+        log_event(_log, "settings_update", actor=actor, field=field)  # formatter redacts any value
+        return {"field": field, "saved": True, "valid": valid}
 
     @app.get("/")
     def index():

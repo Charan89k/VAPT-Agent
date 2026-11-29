@@ -52,6 +52,16 @@
     <div class="note">Approving runs the gated tool once. A reviewer name is required; the agent never approves.</div>
   </section>
 
+  <section><h2>Settings</h2><div id="settings"></div>
+    <div style="margin-top:8px">
+      <select id="setField"><option>ANTHROPIC_API_KEY</option><option>NVD_API_KEY</option><option>DATABASE_URL</option></select>
+      <button onclick="saveKey()">Set value</button>
+      <span class="note">Written to the VM .env only, never shown back. Needs the approver token.</span>
+    </div>
+  </section>
+
+  <section><h2>Audit trail</h2><div id="audit"></div></section>
+
   <section><h2>Recent tool runs</h2><div id="runs"></div></section>
 </main>
 <script>
@@ -87,6 +97,15 @@ async function load(){
   $('#runs').innerHTML = rs.length ? `<table><tr><th>#</th><th>Tool</th><th>Phase</th><th>Exit</th><th>Start</th></tr>`+
     rs.map(r=>`<tr><td>${r.run_id}</td><td>${esc(r.tool_name)}</td><td>${esc(r.phase)}</td><td>${r.exit_code??''}</td><td>${esc(r.start_time)}</td></tr>`).join('')+`</table>`
     : '<div class="empty">No tool runs yet.</div>';
+
+  const st = await j('/api/settings');
+  $('#settings').innerHTML = `<table><tr><th>Anthropic key</th><th>NVD key</th><th>Database</th></tr>`+
+    `<tr><td>${esc(st.anthropic_key)}${st.last4?' ('+esc(st.last4)+')':''}</td><td>${esc(st.nvd_key)}</td><td>${esc(st.database)}</td></tr></table>`;
+
+  const au = await j('/api/audit?limit=20');
+  $('#audit').innerHTML = au.length ? `<table><tr><th>When</th><th>Actor</th><th>Action</th><th>Detail</th></tr>`+
+    au.map(e=>`<tr><td>${esc(e.ts)}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td><td>${esc(e.detail||'')}</td></tr>`).join('')+`</table>`
+    : '<div class="empty">No audit entries yet.</div>';
 }
 async function detail(id){
   const d = await j('/api/findings/'+encodeURIComponent(id));
@@ -101,11 +120,27 @@ async function detail(id){
        (p.cvss_vector?`  CVSS ${p.cvss_vector}`:'')+`\n${p.reasoning||''}`:'\nNo validation proposal yet.');
   $('#detailWrap').scrollIntoView({behavior:'smooth'});
 }
+function creds(){
+  let t=sessionStorage.getItem('tok')||'', a=sessionStorage.getItem('actor')||'';
+  if(!t){ t=prompt('Approver token:')||''; if(t) sessionStorage.setItem('tok',t); }
+  if(!a){ a=prompt('Your name (for the audit log):')||''; if(a) sessionStorage.setItem('actor',a); }
+  return {t,a};
+}
 async function act(id, kind){
-  const reviewer = prompt('Reviewer name (required):'); if(!reviewer) return;
+  const {t,a}=creds(); if(!t||!a) return;
   try{ const r = await j(`/api/approvals/${id}/${kind}`, {method:'POST',
-      headers:{'content-type':'application/json'}, body:JSON.stringify({reviewer})});
+      headers:{'Authorization':'Bearer '+t,'X-Actor':a}});
     alert(`${kind}: ${r.status} by ${r.decided_by}`); load();
+  }catch(e){ alert('Failed: '+e.message); }
+}
+async function saveKey(){
+  const {t,a}=creds(); if(!t||!a) return;
+  const val=prompt('Paste the value (stored to the VM .env only, never shown again):'); if(!val) return;
+  const field=document.getElementById('setField').value;
+  try{ const r=await j('/api/settings',{method:'POST',
+      headers:{'Authorization':'Bearer '+t,'X-Actor':a,'content-type':'application/json'},
+      body:JSON.stringify({field,value:val})});
+    alert(`${field} saved. valid=${r.valid}`); load();
   }catch(e){ alert('Failed: '+e.message); }
 }
 load().catch(e=>$('#cards').innerHTML='<div class="empty">Console error: '+esc(e.message)+'</div>');
