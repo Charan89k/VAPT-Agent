@@ -32,6 +32,7 @@ from orchestrator import (
     phase5_local_storage,
     phase6_network,
     phase7_dependency,
+    phase_dll_hijack,
 )
 
 
@@ -68,6 +69,8 @@ def main():
     if 4 in phases:
         print("\n--- Phase 4: Windows Security and Local Privileges (handbook Section 9) ---")
         phase4_windows_security.run(target, db_conn, registry)
+        print("\n--- Phase 4b: DLL-hijack reachability from ProcMon (attack #1, CWE-427) ---")
+        phase_dll_hijack.run(target, db_conn, registry)
 
     if 5 in phases:
         print("\n--- Phase 5: Local Storage and Data Protection (handbook Section 10) ---")

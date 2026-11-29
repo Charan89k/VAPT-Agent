@@ -157,4 +157,45 @@ fastapi+uvicorn+httpx (added to requirements). 3 TestClient tests. Smoke-tested 
 **live** workspace DB: 3 findings (DLL-HIJACK, PROCMON-01, WINSEC-INSTALL), 70 tool runs,
 1 pending approval, `/` serves the dashboard (200). Run: `python -m api.console` -> :8777.
 
+## Item 15 — Full end-to-end run (DONE)
+
+Wired the DLL-hijack phase into the orchestrator (runs as "Phase 4b" after Phase 4).
+`python -m orchestrator.orchestrator --phases 1,2,4,5,7,9` ran clean (exit 0):
+
+- Phase 1: discovery OK (warns the process isn't running - expected, not launched).
+- Phase 2: technology confirmed **native** (matches DIE).
+- Phase 4: AccessChk finds 0 risky *named-principal* write grants on either root. Note: the
+  AppData runtime dir IS writable by the running user, but not via a broad group grant, so
+  the static ACL check alone misses it - which is exactly why...
+- Phase 4b: the ProcMon **reachability** check flags **26 plantable missing DLLs** in that
+  user-writable runtime dir. Static + dynamic together make the DLL-hijack case.
+- Phase 5: 0 files / 0 secrets. Phase 7: cleanly BLOCKED (Dependency-Check exit 13, NVD feed/
+  API key) - logged, not faked.
+- Phase 9: **draft PDF** `11_Final_Report/TLI-MP-2026-001_OFFPST_Report_DRAFT.pdf` written.
+  **0 Confirmed / 3 needs-review**, and it printed the HUMAN REVIEW GATE line - nothing
+  counted or submitted (gates 1 + 2 held). Copied to host `reports_out/`. The draft is thin
+  by design: only Confirmed findings populate Part 2, and none are human-confirmed yet.
+
+Full test suite after all changes: **47 passed** in VM.
+
+Ghidra re-run (item 2) with JDK 25 launched detached; the 56 MB native binary is still
+analyzing at build end - its decompilation will land in `03_Static_Analysis/ghidra_decompile.txt`
+and feeds the research agent / attack #5 (hardcoded key) next run.
+
+## For you in the morning (handoff)
+
+1. **Add `ANTHROPIC_API_KEY` to `C:\vapt-agent\.env`** (I never type it), then run the agent
+   chain live: `python -m agents.research_agent` -> `python -m scoring.validation_agent` ->
+   review with `python -m orchestrator.validation_cli show <id>`.
+2. **Reject** the relocation artefact: `python -m orchestrator.validation_cli reject
+   modernpaint-WINSEC-INSTALL --by "<name>" --reason "install relocated to Program Files; not
+   user-writable"`. The live vector is `modernpaint-DLL-HIJACK` (AppData runtime).
+3. **Confirm the real DLL-hijack** from the desktop: build a benign marker DLL (needs a
+   compiler - none in VM) named e.g. `UxTheme.dll`, drop it in the runtime dir, relaunch,
+   screenshot the marker + loaded module; then `validation_cli confirm`.
+4. GUI-gated: the 5 MP-DYN text cases, embed-then-LSB (attack #2), path-traversal extract.
+5. Install the deferred binaries for the wired tools: stegseek/zsteg (WSL gem), DLLSpy/Robber,
+   FLOSS, radare2, exiftool, Dependency-Check NVD key.
+6. Console: `python -m api.console` -> http://127.0.0.1:8777.
+
 ---
