@@ -330,15 +330,15 @@ phase_stego:
     output_format: json
 
   - name: zsteg_scan
-    description: "[P] LSB steganalysis for PNG/BMP; detects/extracts hidden data (via WSL)."
-    command_template: "wsl zsteg -a \"{image}\""
+    description: "[P] LSB steganalysis for PNG/BMP; detects/extracts hidden data (native Ruby gem)."
+    command_template: "zsteg -a \"{image}\""
     params: [image]
-    os: linux
+    os: windows
     risk: low
     approval: false
     timeout_seconds: 180
     output_format: text
-    required_binary: "zsteg (gem)"
+    required_binary: "zsteg (Ruby gem, installed)"
 
   - name: stegexpose_batch
     description: "[P] Batch LSB steganalysis (RS / Sample Pairs / Chi-square / Primary Sets)."

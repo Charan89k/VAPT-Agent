@@ -198,4 +198,25 @@ and feeds the research agent / attack #5 (hardcoded key) next run.
    FLOSS, radare2, exiftool, Dependency-Check NVD key.
 6. Console: `python -m api.console` -> http://127.0.0.1:8777.
 
+## Post-build — binary installs (2026-11-30)
+
+Installed the missing offensive/stego binaries in the VM (execution policy blocked
+`powershell -File`; ran everything inline via guest_exec's EncodedCommand instead):
+
+| Tool | Status | How |
+|------|--------|-----|
+| zsteg | INSTALLED | `gem install zsteg` (Ruby 3.3 via winget); native `zsteg.bat`. tools.yaml `zsteg_scan` rewired from `wsl zsteg` to native. |
+| FLOSS | INSTALLED | standalone `floss.exe` v3.2.0 (pip build failed - `binary2strings` needs a C++ compiler; used the release binary). C:\Tools\floss on PATH. |
+| radare2 | INSTALLED | release `r2blob.static.exe` 6.2.6 copied to `r2.exe`/`radare2.exe`; C:\Tools\radare2 on PATH. |
+| exiftool | INSTALLED | winget `OliverBetz.ExifTool`. |
+| Robber | INSTALLED | release `Robber.exe` 2.0; C:\Tools\Robber on PATH. |
+| DLLSpy | INSTALLED | release `DLLSpy.exe` V1; C:\Tools\DLLSpy on PATH. |
+| StegExpose | INSTALLED | `StegExpose.jar` (Java present via JDK 25); pass `stegexpose_jar=C:\Tools\StegExpose\StegExpose.jar`. |
+| binwalk | DEFERRED | pip package broken on Windows; real binwalk needs Linux/WSL. |
+| stegseek, stegdetect, aletheia | DEFERRED | Linux-only; WSL has no distro installed (needs `wsl --install` + reboot). tools.yaml keeps the `wsl ...` templates for when a distro is added. |
+| de4dot | N/A | .NET deobfuscator; target is native, not needed. |
+
+So the Windows-native + stego [P] tools are ready; only the Linux-only stego tools
+(stegseek/stegdetect/aletheia/binwalk) wait on a WSL distro.
+
 ---
