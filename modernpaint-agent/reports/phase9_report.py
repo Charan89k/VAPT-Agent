@@ -55,7 +55,7 @@ def run(target: Target, db_conn: sqlite3.Connection, drafted: dict | None = None
     out_dir.mkdir(parents=True, exist_ok=True)
     pdf_path = out_dir / f"{target.project_id}_OFFPST_Report_DRAFT.pdf"
 
-    _build_pdf(pdf_path, target, confirmed, needs_review, evidence, drafted)
+    _build_pdf(pdf_path, target, confirmed, needs_review, evidence, drafted, db_conn)
 
     print(f"[Phase 9] DRAFT report written: {pdf_path}")
     print(f"[Phase 9] Confirmed findings: {len(confirmed)} | "
@@ -83,8 +83,98 @@ def _image(path: Path) -> Image:
     return Image(str(path), width=IMAGE_WIDTH, height=IMAGE_WIDTH * h / w)
 
 
+def _has_cve(cve) -> bool:
+    return bool(cve) and str(cve).strip().upper() not in ("", "N/A", "NONE")
+
+
+def _epss_cell(f: dict) -> str:
+    """EPSS only where a CVE exists; otherwise the mandatory N/A (never invented)."""
+    return str(f.get("epss_score") or "N/A") if _has_cve(f.get("cve")) else "N/A"
+
+
+def _p_or(cwe, cve) -> str:
+    return f"{cwe or 'N/A'}" + (f" / {cve}" if _has_cve(cve) else "")
+
+
+# Standards / frameworks / scoring systems applied in this assessment (static;
+# the methodology these entries name is the one the agent actually follows).
+STANDARDS = [
+    ["CERT-In OFFPST", "Empanelment practical skill test methodology (TLI handbook TLI-OFFPST-MP-001)"],
+    ["CVSS v4.0", "Severity scoring (FIRST.org); computed with a validated library, not hand-assigned"],
+    ["EPSS", "Exploit Prediction Scoring System (FIRST.org); recorded only where a CVE exists"],
+    ["CWE", "MITRE Common Weakness Enumeration for weakness classification"],
+    ["OWASP Dependency-Check", "Known-vulnerable third-party component identification (Phase 7)"],
+    ["NIST SP 800-115", "Technical guide to information security testing and assessment"],
+]
+
+
+def _tools_used_rows(db_conn) -> list[list[str]]:
+    """Tools-used table auto-populated from tools.yaml, marked with whether each
+    actually ran in this assessment (DISTINCT tool_name in tool_runs)."""
+    from broker.registry import ToolRegistry
+    ran = {r[0] for r in db_conn.execute("SELECT DISTINCT tool_name FROM tool_runs")}
+    reg = ToolRegistry()
+    rows = []
+    for name in sorted(reg.all_names()):
+        t = reg.get(name)
+        rows.append([name, str(getattr(t, "phase", "") or "").replace("_", " "),
+                     "Yes" if name in ran else "No"])
+    return rows
+
+
+def _part1_tables(story, target: Target, db_conn, styles, body) -> None:
+    """The OFFPST Section 10 Part-1 tables that must be present even with 0
+    confirmed findings: technical manpower (placeholder rows for TLI), standards/
+    frameworks, vulnerable parameters/locations, and tools-used (from tools.yaml)."""
+    def _table(title, head, rows, widths, note=""):
+        story.append(Paragraph(title, styles["Heading2"]))
+        if note:
+            story.append(Paragraph(f"<i>{note}</i>", body))
+        data = [head] + (rows or [["None"] + [""] * (len(head) - 1)])
+        tbl = Table(data, colWidths=widths, repeatRows=1)
+        tbl.setStyle(TableStyle([
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#22313f")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(tbl)
+        story.append(Spacer(1, 5 * mm))
+
+    story.append(Paragraph("Part 1 - Report Tables", styles["Heading2"]))
+    story.append(Spacer(1, 2 * mm))
+
+    # Technical manpower - placeholder rows TLI fills in (names/mobiles are theirs).
+    _table("Technical Manpower", ["Name", "Designation", "Mobile"],
+           [["<To be filled by TLI>", "<Lead Assessor>", "<+91 ...>"],
+            ["<To be filled by TLI>", "<Assessor>", "<+91 ...>"]],
+           [60 * mm, 60 * mm, 45 * mm],
+           note="Placeholder rows - TLI supplies the actual assessor details.")
+
+    _table("Standards, Frameworks and Scoring Systems",
+           ["Standard / Framework", "Use in this assessment"],
+           [[s[0], Paragraph(_p(s[1]), body)] for s in STANDARDS],
+           [55 * mm, 110 * mm])
+
+    # Vulnerable parameters / locations - from every finding on record.
+    vp = _rows(db_conn, "SELECT finding_id, affected_location, affected_path_port_url, "
+                        "affected_parameter FROM findings ORDER BY finding_id")
+    _table("Vulnerable Parameters / Locations",
+           ["Finding", "Location", "Path/Port/URL", "Parameter"],
+           [[v["finding_id"], Paragraph(_p(v["affected_location"] or "N/A"), body),
+             Paragraph(_p(v["affected_path_port_url"] or "N/A"), body),
+             Paragraph(_p(v["affected_parameter"] or "N/A"), body)] for v in vp],
+           [34 * mm, 55 * mm, 44 * mm, 32 * mm])
+
+    _table("Tools Used", ["Tool (tools.yaml)", "Phase", "Ran this assessment"],
+           _tools_used_rows(db_conn), [70 * mm, 60 * mm, 35 * mm],
+           note="Auto-populated from tools.yaml; 'Ran' reflects tool_runs for this target.")
+    story.append(PageBreak())
+
+
 def _build_pdf(path, target: Target, confirmed: list[dict], needs_review: list[dict],
-               evidence: dict[str, list[dict]], drafted: dict | None) -> None:
+               evidence: dict[str, list[dict]], drafted: dict | None, db_conn) -> None:
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle("Draft", parent=styles["Title"], textColor=colors.red, fontSize=13))
     styles.add(ParagraphStyle("Body", parent=styles["BodyText"], fontSize=9, leading=12))
@@ -111,6 +201,9 @@ def _build_pdf(path, target: Target, confirmed: list[dict], needs_review: list[d
     story.append(t)
     story.append(Spacer(1, 6 * mm))
 
+    # OFFPST Section 10 Part-1 tables - always present, even with 0 confirmed.
+    _part1_tables(story, target, db_conn, styles, body)
+
     if drafted:
         story.append(Paragraph("Part 1 - Executive Summary", styles["Heading2"]))
         story.append(Paragraph("<i>Drafted by Claude from the confirmed findings; review every line.</i>", body))
@@ -122,13 +215,15 @@ def _build_pdf(path, target: Target, confirmed: list[dict], needs_review: list[d
             story.append(Paragraph(f"<b>{label}:</b> {_p(summary.get(key) or 'TBD - human review')}", body))
         story.append(Spacer(1, 6 * mm))
 
-    # Summary table of confirmed findings.
+    # Summary table of confirmed findings. EPSS shows only where a CVE exists
+    # (handbook: never invent an EPSS score; "N/A" otherwise).
     story.append(Paragraph("Confirmed Findings (Validated / Reproduced)", styles["Heading2"]))
     if confirmed:
-        head = [["ID", "Title", "Severity", "CVSS v4.0", "CWE"]]
+        head = [["ID", "Title", "Severity", "CVSS v4.0", "EPSS", "CWE/CVE"]]
         rows = [[f["finding_id"], Paragraph(_p(f["title"]), body),
-                 f["severity"], f"{f['cvss_score']}", f["cwe"]] for f in confirmed]
-        st = Table(head + rows, colWidths=[38 * mm, 70 * mm, 22 * mm, 20 * mm, 20 * mm])
+                 f["severity"], f"{f['cvss_score']}",
+                 _epss_cell(f), _p_or(f["cwe"], f.get("cve"))] for f in confirmed]
+        st = Table(head + rows, colWidths=[34 * mm, 58 * mm, 20 * mm, 18 * mm, 18 * mm, 22 * mm])
         st.setStyle(TableStyle([
             ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#22313f")),
