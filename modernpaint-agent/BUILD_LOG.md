@@ -92,4 +92,51 @@ Full suite: **43 passed** in VM.
 Live run is BLOCKED on `ANTHROPIC_API_KEY` (not in `.env`; `config.api_client()` raises a
 clear error). Same blocker for the validation + reporting agents' live runs.
 
+## Items 6-11 — the four [P] attacks + ProcMon/pywinauto
+
+The live proof of every attack needs the VM's **interactive desktop session** (to drive
+ModernPaint's GUI) and/or a **missing offensive binary**. SSH runs in Windows session 0,
+which has no desktop, so GUI driving and launch-and-screenshot can't run headless. I ran
+every part that needs neither, with real evidence, and left the GUI/binary proofs ready
+for the morning human. Nothing is faked; nothing is marked past Detected.
+
+### Item 6 / attack #1 — DLL hijacking (DETECTED, real evidence)
+
+`orchestrator/phase_dll_hijack.py` runs `procmon_dll_search` (via the broker) over the
+102 MB ProcMon capture already on disk (`04_Dynamic_Analysis/procmon_capture.csv`). Scoped
+to `ModernPaint.exe`, scanning 600,678 rows, it finds **26 DLLs that ModernPaint tries to
+load from its own user-writable runtime dir**
+`C:\Users\chara\AppData\Local\ModernPaint\runtime\3d0da863513be481\` (UxTheme, dxgi, dwmapi,
+DNSAPI, WINHTTP, Secur32, NETAPI32, USERENV, VERSION, WINMM, CRYPTBASE, …), all **NAME NOT
+FOUND**, before the System32 fallback. That directory is writable by the running user, so a
+local attacker can plant a malicious DLL of one of those names and get code execution at the
+app's privilege on next launch (**CWE-427**). Recorded finding `modernpaint-DLL-HIJACK`,
+status **Detected**, citing the ProcMon tool_run + `08_Vulnerability_Findings/dll_hijack_summary.json`.
+The parser now flags user-writable roots (USERPROFILE/LOCALAPPDATA/APPDATA/TEMP/ProgramData)
+and filters by process to drop capture noise (regression-tested). This is the strongest lead.
+
+BLOCKED for the morning (load proof): no C/C++ compiler in the VM to build a benign marker
+DLL, and the plant+relaunch+screenshot needs the desktop session. `AccessChk` shows
+`C:\Program Files\ModernPaint` is NOT Users-writable (the prior session relocated the exe
+there), so `modernpaint-WINSEC-INSTALL` stays a relocation artefact to reject - the real,
+live planting vector is the AppData runtime dir above.
+
+### Items 7-9 / attacks #2-4 (HARNESSED, live run needs the GUI)
+
+- #2 payload recovery (CWE-311/312): `scripts/lsb_analyze.py` proven to recover an embedded
+  marker from a PNG's LSBs. Live run needs ModernPaint to EMBED a known secret first (GUI).
+- #3 passphrase crack (CWE-521/916): `stegseek_crack` wired; BLOCKED, stegseek not installed
+  + needs a stego file from the app.
+- #4 path traversal (CWE-22): `scripts/craft_carrier.py` makes the crafted carriers;
+  `scripts/run_crafted_input.py` observes crash/accept. The `..\\..\\` extract-name traversal
+  cannot be crafted blind without the app's stego container format (flagged manual_required).
+
+### Items 10-11 — ProcMon rerun / pywinauto
+
+- Item 10: a fresh ProcMon capture during embed/extract needs the GUI (desktop). The existing
+  102 MB capture was reused for the DLL-search above.
+- Item 11: `pywinauto` not installed and GUI automation needs the interactive session; the
+  5 MP-DYN text-mode cases stay flagged `manual_required` (as `scripts/run_dyn_test.py`
+  already returns) rather than faked.
+
 ---

@@ -291,8 +291,8 @@ phase_5_dll_hijack:
       Parse an already-captured ProcMon CSV for the app's DLL search: flag Load Image /
       CreateFile on *.dll that return NAME NOT FOUND inside a writable directory
       (plantable -> CWE-427). Uses present ProcMon evidence; needs no new binary.
-    command_template: "python scripts/procmon_dll_search.py --csv \"{csv_path}\" --app-dir \"{app_dir}\""
-    params: [csv_path, app_dir]
+    command_template: "python scripts/procmon_dll_search.py --csv \"{csv_path}\" --app-dir \"{app_dir}\" --process \"{process}\""
+    params: [csv_path, app_dir, process]
     os: windows
     risk: low
     approval: false

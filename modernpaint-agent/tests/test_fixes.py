@@ -121,3 +121,27 @@ def test_phase3_missing_csv_is_reported_not_clean(db, tmp_path, monkeypatch):
     _fake_tools(monkeypatch)
     res = p3.run(_Target(tmp_path), db, registry=None, approved=True)
     assert "blocked" in res["procmon"] and res["procmon"]["suspicious_events"] == []
+
+
+# --- procmon_dll_search: user-writable + process filter (scripts/procmon_dll_search.py) ---
+
+def test_dll_search_flags_user_writable_and_filters_process(tmp_path, monkeypatch):
+    import csv as _csv
+    from scripts import procmon_dll_search as pds
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
+    writable = tmp_path / "AppData" / "Local" / "App" / "runtime"
+    csvp = tmp_path / "pm.csv"
+    with open(csvp, "w", newline="") as f:
+        w = _csv.writer(f)
+        w.writerow(["Operation", "Path", "Result", "Process Name"])
+        w.writerow(["Load Image", str(writable / "UxTheme.dll"), "NAME NOT FOUND", "ModernPaint.exe"])
+        w.writerow(["Load Image", str(writable / "other.dll"), "NAME NOT FOUND", "python.exe"])  # noise
+        w.writerow(["CreateFile", "C:\\Windows\\System32\\real.dll", "SUCCESS", "ModernPaint.exe"])
+    # process filter keeps only ModernPaint's own miss, and it is user-writable -> plantable
+    res = pds.scan(str(csvp), "C:\\nonexistent", process="ModernPaint.exe")
+    assert res["plantable_count"] == 1
+    assert res["plantable"][0]["user_writable"] is True
+    assert "UxTheme.dll" in res["plantable"][0]["path"]
+    # without the filter, the python.exe noise row is also counted
+    res_all = pds.scan(str(csvp), "C:\\nonexistent")
+    assert res_all["plantable_count"] == 2
