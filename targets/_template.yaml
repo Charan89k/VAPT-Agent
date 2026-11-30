@@ -1,0 +1,28 @@
+# Copy this file to targets/<your_target_id>.yaml to point the agent at a
+# new Windows thick-client application. Nothing in the core agent needs to
+# change - tools.yaml, schema.sql, broker/ and evidence/ all read these
+# values at runtime via config.load_target(). Field names below must match
+# exactly what config.py's load_target() expects.
+
+target_id: your_target_id              # must match this filename (without .yaml)
+display_name: "Your Application"       # human-readable name, used in reports
+
+exe_path: "C:\\Path\\To\\YourApp.exe"
+app_dir: "C:\\Program Files\\YourApp"
+exe_name: "YourApp"                    # used for process matching (Get-Process filter)
+
+# Set after Phase 2 recon confirms it (Detect It Easy / Sigcheck). Leave as
+# "unknown" until then - the orchestrator must not assume either branch
+# (phase2_static.run() will set this automatically once DIE output is parsed).
+technology: "unknown"                  # unknown | dotnet | native
+
+project_id: "TLI-XX-2026-001"          # drives evidence file naming: <id>_Evidence_01.png
+workspace_root: "C:\\TLI_OFFPST\\YourApp"   # isolated per-target evidence folder + DB
+
+# Required before ANY network-scope tool (nmap, wireshark capture) can run
+# against this target. Empty list = those tools are refused, not silently skipped.
+authorised_testbed_ips: []
+
+# Optional, for report context only:
+offpst_testbed_number: null
+report_deadline: null

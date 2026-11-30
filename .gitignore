@@ -1,0 +1,17 @@
+.env
+__pycache__/
+*.pyc
+*.db
+.venv/
+venv/
+
+# run artifacts / logs (not source)
+*.log
+*.err
+*.out
+.ui_preview/
+reports_out/
+carrier.bmp.out
+
+# third-party tool arsenals (installed, not source — ~2GB: ZAP, radare2, hashcat, Ghidra, etc.)
+tools/

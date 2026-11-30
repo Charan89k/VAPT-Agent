@@ -1,0 +1,38 @@
+target_id: modernpaint
+display_name: Modern Paint
+exe_path: C:\Users\chara\Downloads\ModernPaint\ModernPaint.exe
+app_dir: C:\Users\chara\Downloads\ModernPaint
+runtime_dir: C:\Users\chara\AppData\Local\ModernPaint\runtime
+exe_name: ModernPaint
+technology: native
+project_id: TLI-MP-2026-001
+workspace_root: C:\TLI_OFFPST\ModernPaint
+authorised_testbed_ips: []
+offpst_testbed_number: 2
+report_deadline: '2026-12-06T23:59:59+05:30'
+
+# What the app IS + its real attack surface, so the research agent reasons about the
+# right weakness classes (set after Phase 1-2 recon + binary strings, not assumed).
+app_class: "Native Qt6 Windows paint application that embeds a LOCAL HTTP server for a Shop / License / credits system"
+app_description: |
+  ModernPaint is a desktop paint app (native Qt6 / MinGW exe) started via a thin
+  launcher that unpacks to a USER-WRITABLE runtime dir
+  (%LOCALAPPDATA%\ModernPaint\runtime\<hash>), from which it loads ~20 DLLs.
+  On opening the Shop it starts a LOCAL web server at http://127.0.0.1:<port> serving a
+  shop/license/credits system: static UI (/shop/index.html, app.js, shop.css) and a REST
+  API (/api/register, /api/buy, /api/license, /api/license/activate, /api/admin,
+  /api/admin/refund) with Bearer-token auth and a credits wallet.
+  Attack surface spans BOTH the native desktop binary (DLL search-order hijack from the
+  writable runtime dir, hardcoded secrets, weak crypto, memory safety on file input) AND
+  the embedded local web/API (SQL injection, path traversal / null-byte, broken auth/token,
+  broken access control / IDOR, business-logic abuse of credits/refund/license, weak
+  password policy). Binary strings already observed: `admin" OR 1=1--`, `/shop.css%00.png`,
+  `/../shop.css`, `secret123`, `pass123`, `Password must be at least 4 characters`.
+
+# Inputs for the wide-scan sweep (orchestrator --wide) so steg/metadata tools have
+# real material. Optional: unresolved tools are skipped, never run with junk.
+evidence_image_dir: "C:\\TLI_OFFPST\\ModernPaint\\04_Dynamic_Analysis\\steg_demo"
+steg_carrier_wsl: "/mnt/c/TLI_OFFPST/ModernPaint/04_Dynamic_Analysis/steg_demo/carrier.bmp"
+wordlist_wsl: "/mnt/c/TLI_OFFPST/ModernPaint/04_Dynamic_Analysis/steg_demo/wordlist.txt"
+registry_keys:
+  - "HKCU\\Software\\ModernPaint"

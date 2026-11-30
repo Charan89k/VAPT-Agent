@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VAPT Assessment Console</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --ink:#161a1f; --muted:#5f6772; --line:#e5e8ec;
+    --accent:#2f6feb; --accent2:#1f4fb0;
+    --crit:#b4232c; --high:#d9480f; --med:#b8860b; --low:#2f6f4f; --none:#5c636e;
+    --ok:#2f6f4f; --warn:#b8860b; --bad:#b4232c;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.04);
+  }
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+    --bg:#0f1115; --card:#171a21; --ink:#e7e9ee; --muted:#9aa3b2; --line:#272c35;
+    --accent:#5aa0ff; --shadow:0 1px 2px rgba(0,0,0,.4);
+  }}
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);
+    padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;box-shadow:var(--shadow)}
+  header .brand{font-weight:700;font-size:17px;display:flex;align-items:center;gap:9px}
+  header .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(47,111,79,.18)}
+  header .tgt{color:var(--muted);font-size:13px}
+  header .spacer{flex:1}
+  .btn{background:var(--accent);color:#fff;border:1px solid var(--accent2);border-radius:8px;
+    padding:7px 14px;font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;gap:7px;align-items:center}
+  .btn:hover{background:var(--accent2)}
+  .btn.ghost{background:transparent;color:var(--accent);border-color:var(--line)}
+  .btn.ghost:hover{border-color:var(--accent)}
+  main{max-width:1080px;margin:0 auto;padding:22px 24px 90px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:22px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
+  .stat b{font-size:26px;display:block;line-height:1.1}
+  .stat small{color:var(--muted);font-size:12px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:20px;box-shadow:var(--shadow)}
+  section h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 14px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.03em}
+  tr.click{cursor:pointer} tr.click:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+  .sev{color:#fff;border-radius:6px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+  .sev.Critical{background:var(--crit)} .sev.High{background:var(--high)} .sev.Medium{background:var(--med)}
+  .sev.Low{background:var(--low)} .sev.None,.sev.na{background:var(--none)}
+  .st{border-radius:12px;padding:2px 10px;font-size:12px;font-weight:600;border:1px solid}
+  .st.Reproduced,.st.Validated{color:var(--ok);border-color:var(--ok)}
+  .st.Detected{color:var(--warn);border-color:var(--warn)}
+  .st.Falsepositive,.st.Informational{color:var(--muted);border-color:var(--line)}
+  code{background:color-mix(in srgb,var(--muted) 14%,transparent);border-radius:5px;padding:1px 6px;font-size:12.5px}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:var(--muted)}
+  pre{white-space:pre-wrap;background:#0f1115;color:#e6e8ec;border-radius:8px;padding:12px 14px;
+    font:12.5px/1.55 ui-monospace,Menlo,monospace;overflow:auto;margin:8px 0}
+  .badge{font-size:11.5px;border-radius:12px;padding:1px 9px;border:1px solid var(--line);color:var(--muted)}
+  .badge.on{color:var(--ok);border-color:var(--ok)} .badge.off{color:var(--bad);border-color:var(--bad)}
+  .empty{color:var(--muted);font-style:italic}
+  .note{color:var(--muted);font-size:12.5px;margin-top:8px}
+  .mini{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12.5px}
+  .mini:hover{border-color:var(--accent)}
+  select,input{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:13.5px}
+  #detail{display:none;margin-top:10px;border-top:1px dashed var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand"><span class="dot"></span>VAPT Assessment Console</span>
+  <span class="tgt" id="tgt"></span>
+  <span class="spacer"></span>
+  <a class="btn ghost" href="/report" target="_blank" rel="noopener">Full report ↗</a>
+  <a class="btn" href="/api/report/pdf">⬇ Download PDF</a>
+</header>
+<main>
+  <div class="cards" id="cards"></div>
+
+  <section>
+    <h2>Findings</h2>
+    <div id="findings"></div>
+    <div id="detail"></div>
+  </section>
+
+  <section>
+    <h2>Recommended tools (evidence-driven · you install &amp; approve)</h2>
+    <div id="rectools"></div>
+  </section>
+
+  <section>
+    <h2>Tools used — coverage &amp; outcome</h2>
+    <div id="coverage"></div>
+  </section>
+
+  <section>
+    <h2>Approval queue</h2><div id="approvals"></div>
+    <div class="note">Approving runs the gated tool once. A reviewer name is required; the agent never approves.</div>
+  </section>
+
+  <section>
+    <h2>Settings</h2><div id="settings"></div>
+    <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select id="setField"><option>ANTHROPIC_API_KEY</option><option>NVD_API_KEY</option><option>DATABASE_URL</option></select>
+      <button class="mini" onclick="saveKey()">Set value</button>
+      <span class="note" style="margin:0">Written to the .env only, never shown back. Needs the approver token.</span>
+    </div>
+  </section>
+
+  <section><h2>Audit trail</h2><div id="audit"></div></section>
+  <section><h2>Recent tool runs</h2><div id="runs"></div></section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cls = s => (s==null?'':String(s)).replace(/[^A-Za-z]/g,'');
+async function j(u,opt){const r=await fetch(u,opt);if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||r.status);return r.json();}
+
+async function load(){
+  const s = await j('/api/status');
+  const bs = s.findings_by_status||{};
+  $('#cards').innerHTML = [
+    ['Findings', s.findings_total, '#2f6feb'],
+    ['Confirmed', (bs.Reproduced||0)+(bs.Validated||0), 'var(--ok)'],
+    ['Rejected', bs['False positive']||0, 'var(--none)'],
+    ['Evidence', s.evidence, '#2f6feb'],
+    ['Tool runs', s.tool_runs, '#2f6feb'],
+    ['Approvals', s.approvals_pending, 'var(--warn)'],
+  ].map(([k,v,c])=>`<div class="stat"><b style="color:${c}">${v}</b><small>${k}</small></div>`).join('');
+
+  const fs = await j('/api/findings');
+  $('#findings').innerHTML = fs.length ? `<table><tr><th>Severity</th><th>Finding</th><th>Status</th><th>CWE</th><th>CVSS</th></tr>`+
+    fs.map(f=>`<tr class="click" data-id="${esc(f.finding_id)}">
+      <td><span class="sev ${cls(f.severity)||'na'}">${esc(f.severity||'n/a')}</span></td>
+      <td><div style="font-weight:600">${esc(f.title)}</div><div class="mono">${esc(f.finding_id)}</div></td>
+      <td><span class="st ${cls(f.status)}">${esc(f.status)}</span></td>
+      <td>${esc(f.cwe)}</td><td>${f.base_score??''}</td></tr>`).join('')+`</table>`
+    : '<div class="empty">No findings yet.</div>';
+  document.querySelectorAll('tr.click').forEach(tr=>tr.onclick=()=>detail(tr.dataset.id));
+
+  try{
+    const rt = await j('/api/recommended_tools');
+    $('#rectools').innerHTML = (rt.tools&&rt.tools.length) ? `<table><tr><th>Tool</th><th>Targets</th><th>Risk</th><th>Status</th><th>Install</th></tr>`+
+      rt.tools.map(t=>`<tr><td><b>${esc(t.name)}</b><div class="mono">${esc(t.category)}</div></td>
+        <td>${esc(t.targets_weakness)}</td><td>${esc(t.risk)}</td>
+        <td><span class="badge ${t.installed?'on':'off'}">${t.installed?'installed':'not installed'}</span>
+            <span class="badge ${t.integrated?'on':'off'}">${t.integrated?'integrated':'manual'}</span></td>
+        <td><code>${esc(t.install)}</code></td></tr>`).join('')+`</table>`
+      : `<div class="empty">${esc(rt.note||'No recommendations.')}</div>`;
+  }catch(e){ $('#rectools').innerHTML='<div class="empty">'+esc(e.message)+'</div>'; }
+
+  try{
+    const cv = await j('/api/tools_coverage');
+    $('#coverage').innerHTML = cv.length ? `<table><tr><th>Tool</th><th>Phase</th><th>Runs</th><th>Last exit</th><th>Last run</th></tr>`+
+      cv.map(r=>`<tr><td><code>${esc(r.tool_name)}</code></td><td>${esc(r.phase)}</td><td>${r.runs}</td>
+        <td>${r.last_exit??''}</td><td class="mono">${esc(r.last_run)}</td></tr>`).join('')+`</table>`
+      : '<div class="empty">No tool runs yet.</div>';
+  }catch(e){ $('#coverage').innerHTML='<div class="empty">'+esc(e.message)+'</div>'; }
+
+  const ap = await j('/api/approvals/pending');
+  $('#approvals').innerHTML = ap.length ? `<table><tr><th>#</th><th>Tool</th><th>Phase</th><th></th></tr>`+
+    ap.map(a=>`<tr><td>${a.approval_id}</td><td>${esc(a.tool_name)}</td><td>${esc(a.phase)}</td>
+      <td><button class="mini" onclick="act(${a.approval_id},'approve')">Approve</button>
+          <button class="mini" onclick="act(${a.approval_id},'deny')">Deny</button></td></tr>`).join('')+`</table>`
+    : '<div class="empty">No pending approvals.</div>';
+
+  const st = await j('/api/settings');
+  $('#settings').innerHTML = `<table><tr><th>Anthropic key</th><th>NVD key</th><th>Database</th></tr>`+
+    `<tr><td>${esc(st.anthropic_key)}${st.last4?' ('+esc(st.last4)+')':''}</td><td>${esc(st.nvd_key)}</td><td>${esc(st.database)}</td></tr></table>`;
+
+  const au = await j('/api/audit?limit=20');
+  $('#audit').innerHTML = au.length ? `<table><tr><th>When</th><th>Actor</th><th>Action</th><th>Detail</th></tr>`+
+    au.map(e=>`<tr><td class="mono">${esc(e.ts)}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td><td class="mono">${esc(e.detail||'')}</td></tr>`).join('')+`</table>`
+    : '<div class="empty">No audit entries yet.</div>';
+
+  const rs = await j('/api/runs?limit=25');
+  $('#runs').innerHTML = rs.length ? `<table><tr><th>#</th><th>Tool</th><th>Phase</th><th>Exit</th><th>Start</th></tr>`+
+    rs.map(r=>`<tr><td>${r.run_id}</td><td>${esc(r.tool_name)}</td><td>${esc(r.phase)}</td><td>${r.exit_code??''}</td><td class="mono">${esc(r.start_time)}</td></tr>`).join('')+`</table>`
+    : '<div class="empty">No tool runs yet.</div>';
+}
+async function detail(id){
+  const d = await j('/api/findings/'+encodeURIComponent(id));
+  const f=d.finding, p=d.proposals[0], cv=d.cvss[0];
+  $('#detail').style.display='block';
+  $('#detail').innerHTML = `<div style="font-weight:700;font-size:16px">${esc(f.title)}</div>
+    <div class="mono">${esc(f.finding_id)} · ${esc(f.status)} · ${esc(f.cwe)}${cv?` · CVSS ${esc(cv.base_score)} ${esc(cv.severity)}`:''}</div>
+    <div class="note" style="margin-top:6px"><b>Location:</b> ${esc(f.affected_location)}</div>
+    ${f.description?`<div style="margin-top:8px">${esc(f.description)}</div>`:''}
+    ${f.poc_steps?`<div style="margin-top:8px"><b>PoC / reproduction</b></div><pre>${esc(f.poc_steps)}</pre>`:''}
+    <div class="note"><b>Evidence (${d.evidence.length}):</b> ${d.evidence.map(e=>esc(e.file_name)+' ['+esc(e.captured_at)+']').join(' · ')||'none'}</div>
+    ${p&&p.reasoning?`<div class="note"><b>Validation reasoning:</b> ${esc(p.reasoning)}</div>`:''}
+    <button class="mini" style="margin-top:8px" onclick="$('#detail').style.display='none'">Close</button>`;
+  $('#detail').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function creds(){let t=sessionStorage.getItem('tok')||'',a=sessionStorage.getItem('actor')||'';
+  if(!t){t=prompt('Approver token:')||'';if(t)sessionStorage.setItem('tok',t);}
+  if(!a){a=prompt('Your name (for the audit log):')||'';if(a)sessionStorage.setItem('actor',a);}
+  return {t,a};}
+async function act(id,kind){const {t,a}=creds();if(!t||!a)return;
+  try{const r=await j(`/api/approvals/${id}/${kind}`,{method:'POST',headers:{'Authorization':'Bearer '+t,'X-Actor':a}});
+    alert(`${kind}: ${r.status}`);load();}catch(e){alert('Failed: '+e.message);}}
+async function saveKey(){const {t,a}=creds();if(!t||!a)return;
+  const val=prompt('Paste the value (stored to .env only, never shown again):');if(!val)return;
+  const field=document.getElementById('setField').value;
+  try{const r=await j('/api/settings',{method:'POST',headers:{'Authorization':'Bearer '+t,'X-Actor':a,'content-type':'application/json'},body:JSON.stringify({field,value:val})});
+    alert(`${field} saved. valid=${r.valid}`);load();}catch(e){alert('Failed: '+e.message);}}
+j('/api/status').then(async()=>{try{const t=await j('/report').catch(()=>null);}catch(e){}});
+fetch('/api/settings').then(()=>{}).catch(()=>{});
+(async()=>{try{const tg=await (await fetch('/api/status')).json();}catch(e){}})();
+load().catch(e=>$('#cards').innerHTML='<div class="empty">Console error: '+esc(e.message)+'</div>');
+setInterval(()=>load().catch(()=>{}),15000);
+</script>
+</body>
+</html>
