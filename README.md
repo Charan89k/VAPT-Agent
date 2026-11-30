@@ -1,140 +1,160 @@
-# VAPT AI Assessment Agent
+# VAPT‑Agent
 
-A target-agnostic, AI-orchestrated vulnerability assessment agent built for
-CERT-In's OFFPST empanelment exercise. **ModernPaint.exe (Testbed 2) is the
-first target** used to build and validate this agent — the architecture is
-written so a second target (e.g. Testbed 1, "AI Browser") can be added
-later as a config file, not a rewrite. See `targets/README.md`.
+**An AI‑orchestrated, human‑gated vulnerability assessment agent for authorized CERT‑In OFFPST engagements.**
 
-Full project context, the authoritative TLI methodology, and the build plan
-live in `CLAUDE.md` at the repo root — **read that first.** This README is
-just the quickstart.
+VAPT‑Agent drives a full static **and** dynamic security assessment of a target application, captures timestamped evidence for every finding, proposes CVSS v4.0 scores — and then **stops**. No finding is ever marked reproduced, and nothing is ever submitted, without a named human reviewing the evidence and running an explicit confirm. It is target‑agnostic: the first target is *ModernPaint* (OFFPST Testbed 2), but a new application is added as a config file, not a rewrite.
 
-## Status (honest, as of scaffolding)
+> ⚠️ **Authorized testing only.** This tool is for assessments you are authorized to perform, against the target's own loopback services, inside an isolated VM. All verification is benign (no destructive payloads). Nothing is sent to CERT‑In by the tool.
 
-- **Working now:** tool registry + broker (executes real commands with
-  allowlist/approval/scope enforcement), SQLite schema, evidence writer with
-  the mandatory naming/timestamp rules, Phase 1 (discovery) and Phase 2
-  (static analysis / technology ID) fully wired end to end.
-- **Stubbed, not yet built:** Phases 3–9 (dynamic testing, Windows security,
-  local storage, network, dependencies, validation, CVSS scoring, report
-  generation). `orchestrator/orchestrator.py` points to exactly where each
-  one plugs in. This is real, multi-day work — don't expect it finished
-  overnight; the goal for now is a provably-working foundation plus Phases
-  1–2 actually running against the real binary.
+---
 
-## Quickstart
+## Highlights
+
+- **Static analysis** — format/packer ID (DIE), strings & decompilation (FLOSS/Ghidra), PE/imports/signature checks, dependency CVE scanning.
+- **Dynamic analysis (first‑class)** — launches the app, waits for its embedded loopback server, and verifies each live `/api` control (authz, refund/credits integrity, password policy, license validation, token strength, cleartext transport) into real request/response **evidence**; optional ProcMon runtime capture + input‑handling battery.
+- **Honest evidence pipeline** — every finding stays `Detected` with attached, timestamped evidence until a **human** confirms via `validation_cli`. Automated reviewer names are rejected by design; nothing self‑validates.
+- **Conservative scoring** — CVSS v4.0 proposed from the captured evidence (local `AV:L` for a loopback desktop app), computed by a verified CVSS library, never hand‑waved.
+- **Evidence & reporting** — mandatory naming/timestamp rules, SHA‑256 hashing, an assessor review pack, a production web console, and a draft PDF.
+- **Safety broker** — every tool runs through an allowlist + parameter validation + approval + scope gate.
+
+---
+
+## Repository layout
+
+```
+orchestrator/     phase runner + each assessment phase (static, dynamic, windows, network, …)
+  phase_dynamic.py    launch app → wait for server → verify live /api controls → findings+evidence
+  phase2_static.py    static analysis
+  validation_cli.py   the HUMAN confirm/reject gate
+scoring/          CVSS v4.0 proposal agent, verify_controls (live control checks), verification_table
+evidence/         evidence_writer (naming/timestamp/hash rules), auto_capture, screenshot
+reports/          assessor report, coverage_summary (static vs dynamic), phase9 PDF report
+broker/           tool registry + broker (allowlist / approval / scope enforcement)
+agents/           research + tool‑scout agents (propose only; never auto‑install)
+api/              FastAPI read‑only console (dashboard + report + PDF download)
+targets/          per‑target config (modernpaint.yaml, _template.yaml) — add a new app here
+vm/               Windows VM provisioning + native‑tool install scripts
+scripts/          setup, migration, and per‑attack proof helpers
+tests/            pytest suite
+tools.yaml        the tool registry   •   schema.sql   •   deploy.sh   •   CLAUDE.md (methodology)
+```
+
+> The large native **tool arsenal** (Ghidra, ZAP, radare2, hashcat, …) is **not** committed — it is per‑machine. Install it with `vm/install_tools.ps1` (see below).
+
+---
+
+## Prerequisites
+
+| | |
+|---|---|
+| **OS** | Windows 10/11 for the assessment host/VM (native tools + the GUI target). The Python agent itself runs on Windows, Linux, macOS, or WSL. |
+| **Python** | 3.10+ (3.12 recommended) |
+| **Anthropic API key** | required for the research / validation / reporting agents |
+| **Shell** | Git‑Bash, WSL, or PowerShell on Windows |
+
+---
+
+## Quick setup (any machine)
+
+```bash
+git clone https://github.com/Charan89k/VAPT-Agent.git
+cd VAPT-Agent
+bash deploy.sh
+```
+
+`deploy.sh` is idempotent and does the **software** setup only: creates `.venv`, installs `requirements.txt`, scaffolds `.env` from `.env.example`, and verifies the DB schema. It never touches secrets.
+
+Then finish the three per‑machine steps it prints:
+
+1. **Add your key** to `.env`:
+   ```
+   ANTHROPIC_API_KEY=sk-ant-...        # you add this; it is gitignored, never committed
+   NVD_API_KEY=                        # optional, speeds dependency scanning
+   ```
+2. **Install native tools** (Windows assessment host/VM only):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File vm/install_tools.ps1
+   ```
+3. **Point it at your target** — edit `targets/modernpaint.yaml` (or copy `targets/_template.yaml`) so `exe_path`, `app_dir`, and `runtime_dir` match where the app lives on your VM.
+
+<details>
+<summary>Manual setup (instead of <code>deploy.sh</code>)</summary>
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate        # or .venv\Scripts\activate on Windows
+source .venv/bin/activate          # .venv\Scripts\activate on Windows PowerShell
 pip install -r requirements.txt
-cp .env.example .env             # fill in ANTHROPIC_API_KEY
+cp .env.example .env               # then add ANTHROPIC_API_KEY
+python -m scripts.migrate          # create/verify the SQLite schema
+```
+</details>
+
+---
+
+## Usage
+
+Run from the repo root with the venv active.
+
+**Full assessment (static → dynamic in one run):**
+```bash
+python -m orchestrator.orchestrator --target modernpaint --phases 2,3
 ```
 
-1. **Edit `targets/modernpaint.yaml`** — set `exe_path` and `app_dir` to
-   where ModernPaint.exe actually lives on your Windows assessment VM.
-2. **Run the workspace setup script ON THE WINDOWS VM** (this creates the
-   fixed 12-folder evidence structure and records the baseline):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts/setup_workspace.ps1 -ExePath "C:\Path\To\ModernPaint.exe"
-   ```
-3. **Run Phases 1–2** (from the repo root, on the machine that can reach
-   the target — likely the Windows VM itself, or via a remote shell):
-   ```bash
-   python -m orchestrator.orchestrator --target modernpaint --phases 1,2
-   ```
-4. Check `C:\TLI_OFFPST\ModernPaint\02_Application_Discovery\` and
-   `03_Static_Analysis\` for the JSON summaries, and
-   `10_Tool_Outputs\` for every raw tool log.
-
-## Windows testbed VM (Linux host)
-
-The broker runs every tool as a local subprocess, so the agent runs **inside**
-a Windows VM. `vm/vm.sh` builds one with user-mode libvirt (no sudo):
-Win11 + UEFI Secure Boot + TPM 2.0, SATA disk and e1000e NIC (inbox drivers),
-user-mode NAT networking (nothing on your LAN can reach the guest).
-
-1. Get a Windows 11 ISO (Microsoft's download page or the Enterprise evaluation).
-2. Create the VM. This also builds a payload CD (`MPPAYLOAD`) holding a copy of
-   ModernPaint.exe, its host-side SHA-256, and this agent (no `.env`):
-   ```bash
-   vm/vm.sh create ~/Downloads/Win11.iso
-   vm/vm.sh console
-   ```
-3. Install Windows, then in a PowerShell inside the VM (admin not needed):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File D:\guest_setup.ps1   # D: = the MPPAYLOAD CD
-   ```
-   It copies the exe to `C:\ModernPaint\` (read-only, hash-verified against the
-   host), the agent to `C:\vapt-agent`, and runs `scripts/setup_workspace.ps1`.
-4. Install Python + every tool below in one go (one UAC prompt; winget, pinned-hash
-   zips for Ghidra/Dependency-Check, signature-checked Sysinternals; log goes to
-   `01_Testbed_Preparation\tool_install.log`):
-   ```powershell
-   Start-Process powershell -Verb RunAs -ArgumentList '-NoExit -ExecutionPolicy Bypass -File C:\vapt-agent\vm\install_tools.ps1'
-   ```
-   Then shut Windows down and:
-   ```bash
-   vm/vm.sh snapshot clean     # baseline for every run
-   vm/vm.sh revert clean       # back to it before a fresh dry run
-   ```
-   After changing agent code on the host: `vm/vm.sh payload` swaps in a fresh CD.
-
-Defaults (override via env): `VM_DIR=~/VMs/modernpaint-testbed`, 8 GB RAM,
-4 vCPUs, 64 GB thin disk (~25-30 GB used after install).
-
-## Required external tools (install on the Windows VM)
-
-| Tool | Used in | Required binary name |
-| --- | --- | --- |
-| Detect It Easy | Phase 2 | `diec.exe` |
-| Sigcheck | Phase 2 | built into PowerShell (`Get-AuthenticodeSignature`) |
-| ILSpy CLI | Phase 2 (.NET only) | `ilspycmd` |
-| Ghidra | Phase 2 (native only) | `analyzeHeadless` |
-| Process Monitor | Phase 3 | `Procmon.exe` (Sysinternals) |
-| AccessChk | Phase 4 | `accesschk64.exe` (Sysinternals) |
-| TCPView / Wireshark / Nmap | Phase 6 | `tshark`, `nmap` on PATH |
-| OWASP Dependency-Check | Phase 7 | `dependency-check.bat` |
-
-Not every tool needs to be installed before Phase 1–2 work — install as you
-reach each phase.
-
-## Repo layout
-
-```
-CLAUDE.md               <- read this first: full project context + build order
-tools.yaml               <- tool registry (target-agnostic)
-schema.sql                <- SQLite schema
-config.py                  <- loads a target profile (targets/<id>.yaml)
-db.py                        <- opens/initialises the per-target SQLite DB
-broker/
-  registry.py                 <- loads + validates tools.yaml
-  tool_broker.py               <- the only thing that executes commands
-evidence/
-  evidence_writer.py           <- naming convention + mandatory timestamp rule
-orchestrator/
-  phase1_discovery.py          <- WORKING
-  phase2_static.py              <- WORKING
-  orchestrator.py                <- CLI entrypoint, phases 3-9 stubbed
-scoring/                          <- Phase 8: CVSS v4.0 scoring (to build)
-reports/                           <- Phase 9: OFFPST PDF generation (to build)
-scripts/
-  setup_workspace.ps1               <- run first, on the Windows VM
-targets/
-  modernpaint.yaml                    <- Testbed 2 profile (edit exe_path/app_dir)
-  README.md                             <- how to add Testbed 1 ("AI Browser") later
+**Dynamic stage on its own** (launches the app, waits for the loopback server, verifies live controls into findings+evidence):
+```bash
+python -m orchestrator.phase_dynamic --target modernpaint
+# add --approve to also run the ProcMon capture + input‑handling battery
+# add --no-launch to reuse an app/server you already have open
 ```
 
-## Safety / scope rules (do not relax these)
+**Re‑verify live controls only** (benign, evidence‑producing):
+```bash
+python -m scoring.verify_controls
+```
 
-- The broker refuses any network-scope tool (`nmap`, `wireshark capture`)
-  until `authorised_testbed_ips` is set in the target's YAML.
-- Medium/high-risk tools (ProcMon start, Ghidra, Wireshark, Nmap) require
-  explicit `approved=True` — never auto-approve these in a loop.
-- Never modify or replace the original supplied executable unless a test
-  specifically requires it and is authorised.
-- This agent targets an authorised, sandboxed CERT-In OFFPST testbed. The
-  same safety posture (approval gates, scope checks, no destructive
-  testing) applies to every future target added here — this is standard
-  VAPT hygiene, not special-cased for any one application.
+**Propose CVSS from the captured evidence** (proposals only — status is never changed):
+```bash
+python -m scoring.validation_agent
+```
+
+**The human gate — confirm or reject a finding** (the *only* way a finding becomes `Reproduced`):
+```bash
+python -m orchestrator.validation_cli show    modernpaint-BROKEN-ACCESS-ADMIN
+python -m orchestrator.validation_cli confirm modernpaint-BROKEN-ACCESS-ADMIN \
+    --by "<Assessor Name, Designation, Mobile>" \
+    --note "<reproduction: steps + expected vs actual + impact>" \
+    --cvss-from-proposal
+```
+
+**Coverage summary (static vs dynamic, per category):**
+```bash
+python -m reports.coverage_summary
+```
+
+**Web console** (dashboard + assessor report + PDF download):
+```bash
+uvicorn api.console:app --host 127.0.0.1 --port 8777
+# then open http://127.0.0.1:8777/
+```
+
+---
+
+## Safety model (non‑negotiable gates)
+
+1. **Human‑in‑the‑loop.** Findings are created as `Detected`. Only a named human running `validation_cli confirm` can mark one `Reproduced`. Automated/agent reviewer names are rejected.
+2. **Benign & loopback‑only.** Dynamic checks hit the target's own `127.0.0.1` server with harmless requests. Network‑scope tools refuse to run unless an authorized testbed IP is configured.
+3. **Approval‑gated tools.** Medium‑risk captures (e.g. ProcMon) require an explicit `--approve`.
+4. **Secrets stay local.** `.env` and the findings DB are gitignored. Tool proposals never auto‑install.
+5. **Nothing auto‑submitted.** The tool never sends anything to CERT‑In; the report is a draft for a human to finalize.
+
+---
+
+## Adding a new target
+
+Copy `targets/_template.yaml` to `targets/<your-app>.yaml`, fill in the paths and `app_class`, then run any phase with `--target <your-app>`. No code changes required. See `targets/README.md`.
+
+---
+
+## Methodology
+
+The authoritative methodology, build order, and OFFPST handbook mapping live in **`CLAUDE.md`**. A running engineering journal is in **`BUILD_LOG.md`**.
