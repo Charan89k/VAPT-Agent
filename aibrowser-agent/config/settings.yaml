@@ -1,0 +1,35 @@
+organisation: "Truth Labs International"
+program: "CERT-In OFFPST 2026 — Testbed 1 (AI Browser)"
+project_id: "TLI-AIB-2026-001"
+
+paths:
+  work_dir: "out"
+  tool_registry: "config/tool_registry.yaml"
+
+orchestrator:
+  mode: "auto"              # auto | claude | deterministic
+  model: "claude-opus-4-8"
+  max_steps: 40
+
+cvss:
+  version: "4.0"
+  local_app_defaults:       # desktop app default — never auto AV:N
+    AV: "L"
+    AC: "L"
+    AT: "N"
+    PR: "L"
+    UI: "N"
+
+evidence:
+  stamp_screenshots: true
+  timezone: "Asia/Kolkata"
+
+reporting:
+  formats: ["md", "html"]
+  standards:
+    - "CERT-In OFFPST Reporting Format"
+    - "OWASP Thick Client ASVS"
+    - "OWASP WSTG / API Security Top 10"
+    - "OWASP Docker Top 10 / CIS Docker Benchmark"
+    - "CVSS v4.0 (FIRST.org)"
+    - "CWE / CVE (MITRE / NVD)"

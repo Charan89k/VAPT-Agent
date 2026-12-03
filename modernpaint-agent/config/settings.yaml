@@ -1,0 +1,36 @@
+# Global agent settings
+organisation: "Truth Labs International"
+program: "CERT-In OFFPST 2026"
+
+paths:
+  work_dir: "out"            # per-run outputs (db, evidence, reports)
+  tool_registry: "config/tool_registry.yaml"
+
+orchestrator:
+  # 'auto' uses Claude when ANTHROPIC_API_KEY is set, else deterministic planner.
+  mode: "auto"              # auto | claude | deterministic
+  model: "claude-opus-4-8"
+  max_steps: 40             # safety cap on the agent loop
+
+cvss:
+  version: "4.0"
+  # Local desktop default metrics — NOT auto-AV:N (see Security AI Agents doc).
+  local_app_defaults:
+    AV: "L"   # Attack Vector: Local
+    AC: "L"   # Attack Complexity: Low
+    AT: "N"   # Attack Requirements: None
+    PR: "L"   # Privileges Required: Low
+    UI: "N"   # User Interaction: None
+
+evidence:
+  stamp_screenshots: true   # overlay exact date/time + URL/IP (CERT-In requirement)
+  timezone: "Asia/Kolkata"
+
+reporting:
+  formats: ["md", "html"]   # html is print-to-PDF ready
+  standards:
+    - "CERT-In OFFPST Reporting Format"
+    - "OWASP Thick Client ASVS"
+    - "OWASP WSTG"
+    - "CVSS v4.0 (FIRST.org)"
+    - "CWE / CVE (MITRE / NVD)"

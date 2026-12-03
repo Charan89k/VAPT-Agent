@@ -1,0 +1,11 @@
+# Assessment outputs & local state — never commit
+**/out/
+**/__pycache__/
+*.pyc
+**/.venv/
+*.db
+*.secret
+**/config/scope.yaml
+**/.pytest_cache/
+Thumbs.db
+.DS_Store

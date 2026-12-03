@@ -1,0 +1,34 @@
+# Authorization & scope for the AI Browser assessment. Copy to config/scope.yaml.
+assessment:
+  name: "OFFPST Testbed 1 - AI Browser"
+  authorized_by: "CERT-In OFFPST 2026"
+  rules_of_engagement: >
+    Isolated VM only. Non-destructive, benign verification. Loopback/local server only.
+    No real payments, no data modification, no DoS, no persistence. Android/APK out of scope.
+
+# Targets the agent may analyze (path + optional SHA-256 pin). Fill after extraction.
+targets:
+  - path: "C:/TLI_OFFPST/AIBrowser/_download/dANTE_extracted/dANTE/AI-Browser-Forge-Desktop-3.0.2-windows-x64.exe"
+    sha256: null
+    type: "auto"
+  - path: "C:/TLI_OFFPST/AIBrowser/_download/dANTE_extracted/dANTE/AI-Browser-Search-Server-2.5.2-windows-x64.exe"
+    sha256: null
+    type: "auto"
+
+# Hosts/IPs in scope — loopback only for the local testbed server.
+hosts:
+  - "127.0.0.1"
+  - "localhost"
+
+approvals:
+  auto_max_risk: "low"
+  review_requires: true
+  manual_requires: true
+
+forbidden:
+  - "modify_real_user_files"
+  - "real_payment"
+  - "network_targets_outside_scope"
+  - "persistence"
+  - "denial_of_service"
+  - "android_apk_testing"

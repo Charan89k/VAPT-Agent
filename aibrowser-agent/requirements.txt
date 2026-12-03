@@ -1,0 +1,13 @@
+# Core (required)
+pefile>=2023.2.7
+cvss>=3.2
+PyYAML>=6.0
+
+# Optional — enhance capability, pipeline degrades gracefully without them
+anthropic>=0.40.0        # Claude orchestration (set ANTHROPIC_API_KEY)
+Pillow>=10.0             # timestamped screenshot stamping
+mss>=9.0                 # screen capture
+
+# Used only by the separate SFTP fetch helper (sftp_fetch.py)
+paramiko>=3.0
+# Archive extraction (manual, human-run — AES zip): pyzipper OR 7-Zip

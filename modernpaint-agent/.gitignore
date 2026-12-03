@@ -1,0 +1,14 @@
+# Run artifacts & assessment outputs — never commit
+out/
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Local state / secrets
+*.db
+*.secret
+config/scope.yaml
+.pytest_cache/
+# OS
+Thumbs.db
+.DS_Store

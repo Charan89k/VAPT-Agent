@@ -1,0 +1,297 @@
+# Structured tool registry (Security AI Agents doc, section 2).
+# Claude selects tools from this registry; the broker executes only these templates.
+# Every template uses list-form args ({target} etc.) — never a shell string.
+#
+# Fields per tool:
+#   category        : logical grouping
+#   exe              : executable name resolved via PATH or an absolute `path`
+#   path            : optional absolute path override
+#   version_args    : args to print version (capability probe)
+#   os              : applicable OS [windows|linux|darwin]
+#   exe_types       : target types this applies to [dotnet|native|any|web|api|network]
+#   privileges      : user | admin
+#   risk            : low | medium | high
+#   approval        : auto | review | manual   (broker gate)
+#   max_runtime_s   : hard timeout
+#   output_format   : text | json | xml | file
+#   install_hint    : how to obtain it
+#   templates       : named command templates -> list of argv tokens with {placeholders}
+
+tools:
+
+  # ---- Executable identification -------------------------------------------
+  detect-it-easy:
+    category: identification
+    exe: diec            # DIE console
+    version_args: ["--version"]
+    os: [windows, linux]
+    exe_types: [native, dotnet, any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 120
+    output_format: json
+    install_hint: "https://github.com/horsicq/Detect-It-Easy"
+    templates:
+      identify: ["diec", "-j", "{target}"]
+
+  sigcheck:
+    category: identification
+    exe: sigcheck
+    version_args: ["-?"]
+    os: [windows]
+    exe_types: [native, dotnet, any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 120
+    output_format: text
+    install_hint: "Sysinternals Sigcheck"
+    templates:
+      signature: ["sigcheck", "-nobanner", "-a", "-h", "{target}"]
+
+  pestudio:
+    category: identification
+    exe: pestudio
+    os: [windows]
+    exe_types: [native, dotnet]
+    privileges: user
+    risk: low
+    approval: review
+    max_runtime_s: 300
+    output_format: xml
+    install_hint: "https://www.winitor.com/"
+    templates:
+      analyze: ["pestudio", "-f", "{target}"]
+
+  # ---- Static analysis ------------------------------------------------------
+  ghidra:
+    category: static
+    exe: analyzeHeadless
+    os: [windows, linux]
+    exe_types: [native]
+    privileges: user
+    risk: medium
+    approval: review
+    max_runtime_s: 1800
+    output_format: file
+    install_hint: "https://ghidra-sre.org/ (headless analyzer)"
+    templates:
+      headless: ["analyzeHeadless", "{project_dir}", "{project_name}",
+                 "-import", "{target}", "-scriptPath", "{script_dir}",
+                 "-postScript", "{script}"]
+
+  ilspycmd:
+    category: static
+    exe: ilspycmd
+    version_args: ["--version"]
+    os: [windows, linux]
+    exe_types: [dotnet]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 600
+    output_format: file
+    install_hint: "dotnet tool install -g ilspycmd"
+    templates:
+      decompile: ["ilspycmd", "-o", "{out_dir}", "{target}"]
+      metadata:  ["ilspycmd", "--list", "TypeDef", "{target}"]
+
+  floss:
+    category: static
+    exe: floss
+    version_args: ["--version"]
+    os: [windows, linux]
+    exe_types: [native, dotnet]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 600
+    output_format: json
+    install_hint: "https://github.com/mandiant/flare-floss"
+    templates:
+      strings: ["floss", "-j", "{target}"]
+
+  # ---- Dynamic analysis -----------------------------------------------------
+  procmon:
+    category: dynamic
+    exe: Procmon.exe
+    os: [windows]
+    exe_types: [native, dotnet, any]
+    privileges: admin
+    risk: medium
+    approval: manual
+    max_runtime_s: 900
+    output_format: file
+    install_hint: "Sysinternals Process Monitor"
+    templates:
+      capture: ["Procmon.exe", "/AcceptEula", "/Quiet", "/Minimized",
+                "/BackingFile", "{out_file}"]
+
+  windbg:
+    category: dynamic
+    exe: cdb
+    os: [windows]
+    exe_types: [native]
+    privileges: user
+    risk: high
+    approval: manual
+    max_runtime_s: 900
+    output_format: text
+    install_hint: "Windows SDK / Debugging Tools (cdb.exe)"
+    templates:
+      run: ["cdb", "-g", "-G", "-c", "{commands}", "{target}"]
+
+  # ---- Filesystem security --------------------------------------------------
+  accesschk:
+    category: filesystem
+    exe: accesschk
+    version_args: ["-?"]
+    os: [windows]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 180
+    output_format: text
+    install_hint: "Sysinternals AccessChk"
+    templates:
+      dir_perms:  ["accesschk", "-nobanner", "-d", "{path}"]
+      file_perms: ["accesschk", "-nobanner", "{path}"]
+
+  icacls:
+    category: filesystem
+    exe: icacls          # built into Windows
+    os: [windows]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 60
+    output_format: text
+    install_hint: "built-in (Windows)"
+    templates:
+      perms: ["icacls", "{path}"]
+
+  # ---- Network --------------------------------------------------------------
+  nmap:
+    category: network
+    exe: nmap
+    version_args: ["--version"]
+    os: [windows, linux]
+    exe_types: [network, any]
+    privileges: user
+    risk: medium
+    approval: review
+    max_runtime_s: 1200
+    output_format: xml
+    install_hint: "https://nmap.org/"
+    templates:
+      service_scan: ["nmap", "-sV", "-Pn", "-oX", "{out_file}", "{host}"]
+      tls_scan:     ["nmap", "--script", "ssl-enum-ciphers", "-p", "{port}",
+                     "-oX", "{out_file}", "{host}"]
+
+  tcpview:
+    category: network
+    exe: Tcpvcon.exe
+    os: [windows]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 60
+    output_format: text
+    install_hint: "Sysinternals TCPView (Tcpvcon)"
+    templates:
+      connections: ["Tcpvcon.exe", "-a", "-n", "-c"]
+
+  # ---- Web / API (for Testbed 1 AI Browser + Search Server) -----------------
+  nikto:
+    category: web
+    exe: nikto
+    os: [linux, windows]
+    exe_types: [web]
+    privileges: user
+    risk: medium
+    approval: review
+    max_runtime_s: 1800
+    output_format: json
+    install_hint: "https://github.com/sullo/nikto"
+    templates:
+      scan: ["nikto", "-host", "{url}", "-Format", "json", "-output", "{out_file}"]
+
+  gobuster:
+    category: web
+    exe: gobuster
+    os: [linux, windows]
+    exe_types: [web, api]
+    privileges: user
+    risk: medium
+    approval: review
+    max_runtime_s: 1200
+    output_format: text
+    install_hint: "https://github.com/OJ/gobuster"
+    templates:
+      dir: ["gobuster", "dir", "-u", "{url}", "-w", "{wordlist}", "-o", "{out_file}"]
+
+  zap:
+    category: dast
+    exe: zap.sh
+    os: [linux, windows]
+    exe_types: [web, api]
+    privileges: user
+    risk: high
+    approval: manual
+    max_runtime_s: 2400
+    output_format: json
+    install_hint: "OWASP ZAP (zap.sh / zap.bat)"
+    templates:
+      baseline: ["zap.sh", "-cmd", "-quickurl", "{url}", "-quickout", "{out_file}"]
+
+  # ---- Dependency analysis --------------------------------------------------
+  syft:
+    category: dependency
+    exe: syft
+    version_args: ["version"]
+    os: [windows, linux]
+    exe_types: [native, dotnet, any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 600
+    output_format: json
+    install_hint: "https://github.com/anchore/syft"
+    templates:
+      sbom: ["syft", "{target}", "-o", "json={out_file}"]
+
+  grype:
+    category: dependency
+    exe: grype
+    version_args: ["version"]
+    os: [windows, linux]
+    exe_types: [native, dotnet, any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 600
+    output_format: json
+    install_hint: "https://github.com/anchore/grype"
+    templates:
+      scan_sbom: ["grype", "sbom:{sbom_file}", "-o", "json"]
+
+  # ---- Container image scanning (AI Browser search server) ------------------
+  trivy:
+    category: dependency
+    exe: trivy
+    version_args: ["--version"]
+    os: [windows, linux]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 1200
+    output_format: json
+    install_hint: "https://github.com/aquasecurity/trivy"
+    templates:
+      image: ["trivy", "image", "--format", "json", "--output", "{out_file}", "{image}"]
+      fs:    ["trivy", "fs", "--format", "json", "--output", "{out_file}", "{path}"]

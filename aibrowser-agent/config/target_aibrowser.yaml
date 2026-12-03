@@ -1,0 +1,40 @@
+# AI Browser (OFFPST Testbed 1) target profile.
+# project_id TLI-AIB-2026-001. Two in-scope components; Android/APK is OUT of scope.
+# Paths are filled in automatically by run_assessment.py once the archive is extracted;
+# you can also set them here by hand.
+
+name: "Testbed 1 - AI Browser"
+project_id: "TLI-AIB-2026-001"
+
+components:
+  desktop_exe:
+    path: ""                 # AI-Browser-Forge-Desktop-3.0.2-windows-x64.exe (set after extraction)
+    install_path: ""         # REAL deployed install dir on a reference host (for ACL/DLL-hijack checks).
+                             # Leave empty => those checks become coverage, never a finding about the agent's dir.
+  search_server:
+    path: ""                 # AI-Browser-Search-Server-2.5.2-windows-x64.exe (set after extraction)
+
+# Dockerised search server runtime (image is built/pulled by the server at launch).
+container:
+  image: ""                  # set to the image ref once the running server reveals it (for Trivy)
+
+# Server-side HTTP API (loopback only). Fill base_url once the server is running.
+server:
+  base_url: ""               # e.g. "http://127.0.0.1:8787"
+  endpoints:
+    search: ""               # e.g. "/api/search"
+    pair: ""                 # e.g. "/api/pair"
+    sensitive:               # endpoints that MUST require auth
+      - "/api/admin"
+      - "/api/config"
+      - "/api/history"
+      - "/api/results"
+
+# Directories the agent owns — NEVER reported as findings (self-dir guard).
+workspace_dirs:
+  - "C:/TLI_OFFPST/AIBrowser/_download"
+  - "C:/TLI_OFFPST/AIBrowser/aibrowser-agent/out"
+
+# Roots to search for a docker-compose file, if the server writes one.
+package_roots:
+  - "C:/TLI_OFFPST/AIBrowser/_download/dANTE_extracted"

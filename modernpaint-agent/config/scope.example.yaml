@@ -1,0 +1,31 @@
+# Authorization & scope policy. The broker refuses anything not covered here.
+# Copy to config/scope.yaml and edit per engagement.
+
+assessment:
+  name: "OFFPST Testbed 2 - ModernPaint"
+  authorized_by: "CERT-In OFFPST 2026"
+  rules_of_engagement: "Non-destructive. No real payments. No file modification of real data. In-scope targets only."
+
+# Targets the agent may analyze. A target is authorized only if its path matches
+# AND (if sha256 is given) its hash matches.
+targets:
+  - path: "out/target/sample_target.exe"
+    sha256: null            # set to pin the exact binary; null = path-only (demo)
+    type: "auto"            # auto | dotnet | native
+
+# Hosts/IPs the agent may touch (Testbed 1 search server, etc.). Empty = none.
+hosts: []
+  # - "127.0.0.1"
+
+# Approval policy: templates at/above this risk need the stated gate.
+approvals:
+  auto_max_risk: "low"      # low-risk runs proceed automatically
+  review_requires: true     # medium risk -> 'review' approval
+  manual_requires: true     # high risk / admin -> 'manual' approval
+
+forbidden:
+  - "modify_real_user_files"
+  - "real_payment"
+  - "network_targets_outside_scope"
+  - "persistence"
+  - "denial_of_service"

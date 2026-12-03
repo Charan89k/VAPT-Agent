@@ -1,0 +1,11 @@
+# Core (required to run the pipeline + demo)
+pefile>=2023.2.7
+cvss>=3.2
+PyYAML>=6.0
+Jinja2>=3.1
+
+# Optional — enhances capability, pipeline degrades gracefully without them
+anthropic>=0.40.0        # Claude orchestration (set ANTHROPIC_API_KEY to enable)
+Pillow>=10.0             # timestamped screenshot stamping
+mss>=9.0                 # screen capture
+streamlit>=1.30          # optional MVP UI (app/streamlit_app.py)
