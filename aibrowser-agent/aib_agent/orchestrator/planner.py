@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 
-_PHASES = ["desktop_static", "container_scan", "docker_exposure", "server_http", "pairing_flow"]
+_PHASES = ["desktop_static", "ghidra", "container_scan", "docker_exposure", "server_http", "pairing_flow"]
 
 
 class DeterministicPlanner:
@@ -17,7 +17,7 @@ class DeterministicPlanner:
         base = (profile.get("server", {}) or {}).get("base_url")
         if base:
             return ["server_http", "pairing_flow", "docker_exposure",
-                    "container_scan", "desktop_static"]
+                    "container_scan", "desktop_static", "ghidra"]
         return list(_PHASES)
 
     def explain(self) -> str:

@@ -74,10 +74,11 @@ AnalyzerFn = Callable[[AnalyzerContext], list[Finding]]
 
 
 def _registry() -> list[tuple[str, AnalyzerFn]]:
-    from . import (desktop_static, container_scan, docker_exposure,
-                   server_http, pairing_flow)
+    from . import (desktop_static, ghidra_analysis, container_scan,
+                   docker_exposure, server_http, pairing_flow)
     return [
         ("desktop_static", desktop_static.analyze),
+        ("ghidra", ghidra_analysis.analyze),
         ("container_scan", container_scan.analyze),
         ("docker_exposure", docker_exposure.analyze),
         ("server_http", server_http.analyze),

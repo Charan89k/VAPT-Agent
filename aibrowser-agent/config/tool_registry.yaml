@@ -68,18 +68,22 @@ tools:
   ghidra:
     category: static
     exe: analyzeHeadless
+    # If analyzeHeadless is not on PATH, set an absolute path here, e.g.
+    # path: "C:/ghidra/support/analyzeHeadless.bat"
     os: [windows, linux]
     exe_types: [native]
     privileges: user
     risk: medium
     approval: review
-    max_runtime_s: 1800
+    max_runtime_s: 1800          # the agent waits up to this long for Ghidra
     output_format: file
-    install_hint: "https://ghidra-sre.org/ (headless analyzer)"
+    install_hint: "Ghidra: put support/analyzeHeadless(.bat) on PATH or set tools.ghidra.path"
     templates:
+      # -postScript gets {out_file} as its arg; analysis is bounded per file.
       headless: ["analyzeHeadless", "{project_dir}", "{project_name}",
                  "-import", "{target}", "-scriptPath", "{script_dir}",
-                 "-postScript", "{script}"]
+                 "-postScript", "{script}", "{out_file}",
+                 "-analysisTimeoutPerFile", "900", "-deleteProject"]
 
   ilspycmd:
     category: static
