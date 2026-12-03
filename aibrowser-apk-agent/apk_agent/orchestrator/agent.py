@@ -41,8 +41,16 @@ class AgentResult:
         return [f for f in self.findings if f.confidence == Confidence.DETECTED.value]
 
 
-def _default_approval(allow_review: bool):
+_DYNAMIC_TOOLS = ("adb", "frida")
+
+
+def _default_approval(allow_review: bool, allow_dynamic: bool = False):
+    # 'review' gates (low/medium corroboration tools) auto-granted; 'manual' gates
+    # are denied EXCEPT the dynamic tools (adb/frida), which are granted only when
+    # the operator explicitly opted into dynamic testing (an emulator is configured).
     def fn(tool: Tool, gate: str, argv: list[str]) -> bool:
+        if tool.name in _DYNAMIC_TOOLS:
+            return allow_dynamic
         return gate == "review" and allow_review
     return fn
 
@@ -50,7 +58,8 @@ def _default_approval(allow_review: bool):
 class Agent:
     def __init__(self, settings: Settings, scope: ScopePolicy, registry: ToolRegistry,
                  run_dir: str | Path, workspace_dirs: list[str] | None = None,
-                 approval_fn: Callable | None = None, log_fn: Callable[[str], None] | None = None):
+                 approval_fn: Callable | None = None, log_fn: Callable[[str], None] | None = None,
+                 allow_dynamic: bool = False):
         self.settings = settings
         self.scope = scope
         self.registry = registry
@@ -61,7 +70,8 @@ class Agent:
                                        stamp=bool(settings.get("evidence", "stamp_screenshots", default=True)),
                                        timezone=settings.get("evidence", "timezone", default="Asia/Kolkata"))
         self.broker = Broker(registry, scope, self.run_dir,
-                             approval_fn=approval_fn or _default_approval(True), store=self.store)
+                             approval_fn=approval_fn or _default_approval(True, allow_dynamic),
+                             store=self.store)
         self.coverage = Coverage()
         self.workspace_dirs = list(workspace_dirs or [])
         self.workspace_dirs.append(str(self.run_dir))

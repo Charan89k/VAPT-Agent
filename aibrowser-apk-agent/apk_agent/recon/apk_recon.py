@@ -102,6 +102,10 @@ def recon_apk(path: str | Path) -> Target:
         facts["manifest_parse_error"] = str(e)
     facts["app_flags"] = flags
     facts["exported_components"] = exported
+    try:
+        facts["main_activity"] = a.get_main_activity()
+    except Exception:
+        facts["main_activity"] = None
     facts["counts"] = {"activities": len(a.get_activities() or []),
                        "services": len(a.get_services() or []),
                        "receivers": len(a.get_receivers() or []),

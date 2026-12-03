@@ -77,10 +77,13 @@ tools:
     output_format: text
     install_hint: "Android platform-tools (adb)"
     templates:
-      install:  ["adb", "-s", "{serial}", "install", "-r", "{target}"]
-      logcat:   ["adb", "-s", "{serial}", "logcat", "-d"]
-      pull:     ["adb", "-s", "{serial}", "pull", "{remote}", "{out_dir}"]
-      start:    ["adb", "-s", "{serial}", "shell", "am", "start", "-n", "{component}"]
+      install:   ["adb", "-s", "{serial}", "install", "-r", "{target}"]
+      logcat:    ["adb", "-s", "{serial}", "logcat", "-d", "-v", "time"]
+      logcat_clear: ["adb", "-s", "{serial}", "logcat", "-c"]
+      pull:      ["adb", "-s", "{serial}", "pull", "{remote}", "{out_dir}"]
+      start:     ["adb", "-s", "{serial}", "shell", "am", "start", "-n", "{component}"]
+      broadcast: ["adb", "-s", "{serial}", "shell", "am", "broadcast", "-n", "{component}"]
+      shell:     ["adb", "-s", "{serial}", "shell", "{cmd}"]
 
   frida:
     category: dynamic

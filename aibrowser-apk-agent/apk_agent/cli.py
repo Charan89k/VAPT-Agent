@@ -62,7 +62,9 @@ def cmd_assess(a):
     profile = yaml.safe_load(Path(a.profile).read_text(encoding="utf-8")) or {}
     run_dir = Path(a.out)
     workspace_dirs = profile.get("workspace_dirs", []) + [str(run_dir)]
-    agent = Agent(s, scope, reg, run_dir, workspace_dirs=workspace_dirs, log_fn=print)
+    allow_dynamic = bool((profile.get("dynamic", {}) or {}).get("adb_serial"))
+    agent = Agent(s, scope, reg, run_dir, workspace_dirs=workspace_dirs,
+                  allow_dynamic=allow_dynamic, log_fn=print)
     result = agent.assess(profile)
     meta = {"testbed": profile.get("name", "Testbed 1 - AI Browser (Android APK)")}
     paths = render_all(result, s, meta, run_dir / "report")

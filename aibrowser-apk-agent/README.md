@@ -80,9 +80,13 @@ python -m apk_agent.cli assess --profile config\target_apk.yaml --scope config\s
 1. Start an **Android 10+ emulator**; confirm `adb devices` shows it.
 2. Copy `config\target_apk.example.yaml` → `config\target_apk.yaml` and set `dynamic.adb_serial`
    (e.g. `emulator-5554`).
-3. Re-run the assessment. The dynamic areas (install, logcat, storage, traffic intercept,
-   exported-component exercise, Frida, QR pairing) move from *blocked* to planned/*manual-required*;
-   wire the `adb`/`frida` broker tools to drive them under supervision. All checks are benign.
+3. Re-run the assessment. With `adb_serial` set, the agent **drives the benign checks automatically**
+   via the broker: `adb install` + launch, **logcat leakage** scan, **local-storage inspection**
+   (`run-as` pull of shared_prefs/files), **exported-component** launch, and a read-only **Frida
+   resilience probe** (`frida_scripts/pinning_probe.js` — it only logs, never bypasses). Findings stay
+   *Detected*. Traffic interception (mitmproxy/Burp) and the QR-pairing flow remain human-driven and are
+   recorded as *manual-required*. Any missing tool (adb/frida) degrades to coverage — nothing is faked.
+   Requires an opt-in: dynamic tools are gated, and setting `adb_serial` is what authorizes them.
 
 ## Review & confirm findings
 
