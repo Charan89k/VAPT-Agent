@@ -10,11 +10,12 @@ projects; pick the folder for the testbed you are assessing.
 
 | Agent | Testbed | Target surface | Guide |
 |---|---|---|---|
-| [`aibrowser-agent/`](aibrowser-agent/) | **Testbed 1 — AI Browser** | desktop client + Dockerised search server + HTTP API + QR pairing (Android/APK out of scope) | [README](aibrowser-agent/README.md) |
+| [`aibrowser-agent/`](aibrowser-agent/) | **Testbed 1 — AI Browser (desktop/server)** | desktop client + Dockerised search server + HTTP API + QR pairing | [README](aibrowser-agent/README.md) |
+| [`aibrowser-apk-agent/`](aibrowser-apk-agent/) | **Testbed 1 — AI Browser (Android)** | the Android APK (OWASP MASVS/MASTG: manifest, signing, components, secrets, native libs; emulator dynamic) | [README](aibrowser-apk-agent/README.md) |
 | [`modernpaint-agent/`](modernpaint-agent/) | **Testbed 2 — ModernPaint** | Windows thick client (Kafka client; optional Ghidra deep analysis) | [README](modernpaint-agent/README.md) |
 
 > ℹ️ The repository root also contains other project files/directories that are **not** part of these
-> two agents. Everything documented here lives under `aibrowser-agent/` and `modernpaint-agent/`.
+> agents. Everything documented here lives under `aibrowser-agent/`, `aibrowser-apk-agent/`, and `modernpaint-agent/`.
 
 ---
 

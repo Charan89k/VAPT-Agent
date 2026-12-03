@@ -1,0 +1,12 @@
+# Core (required)
+androguard>=4.1          # pure-Python APK parsing (manifest, certs, components)
+cvss>=3.2
+PyYAML>=6.0
+
+# Optional — enhance capability, pipeline degrades gracefully without them
+anthropic>=0.40.0        # Claude orchestration (set ANTHROPIC_API_KEY)
+Pillow>=10.0             # timestamped screenshot stamping
+mss>=9.0
+
+# External CLI tools (install separately; the broker uses them when present):
+#   jadx, apktool, syft, grype, Android platform-tools (adb), frida-tools

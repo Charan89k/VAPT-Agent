@@ -1,0 +1,16 @@
+# AI Browser APK target profile. Copy to config/target_apk.yaml and edit.
+name: "Testbed 1 - AI Browser (Android APK)"
+project_id: "TLI-AIB-2026-001-APK"
+
+apk:
+  path: "C:/TLI_OFFPST/AIBrowser/_download/dANTE_extracted/dANTE/AI-Browser-Forge-3.0.0.apk"
+
+# Dynamic testing (Android 10+ emulator). Leave adb_serial empty for a static-only
+# run; set it to the emulator's adb serial (e.g. "emulator-5554") to plan dynamic.
+dynamic:
+  adb_serial: ""
+
+# Directories the agent owns — never reported as findings.
+workspace_dirs:
+  - "C:/TLI_OFFPST/AIBrowser/aibrowser-apk-agent/out"
+  - "C:/TLI_OFFPST/AIBrowser/_download"

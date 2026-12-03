@@ -1,0 +1,9 @@
+out/
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.secret
+config/scope.yaml
+config/target_apk.yaml
+.pytest_cache/

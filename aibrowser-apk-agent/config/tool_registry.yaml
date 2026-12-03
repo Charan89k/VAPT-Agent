@@ -1,0 +1,98 @@
+# Android tool registry. Claude selects from it; the broker executes only these
+# templates (list-form argv, no shell). Phase-1 static works with androguard alone;
+# these tools add depth and the broker skips cleanly when they're absent.
+tools:
+
+  jadx:
+    category: static
+    exe: jadx
+    # path: "C:/tools/jadx/bin/jadx.bat"   # set if not on PATH
+    version_args: ["--version"]
+    os: [windows, linux]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 1200
+    output_format: file
+    install_hint: "https://github.com/skylot/jadx (bin/jadx on PATH)"
+    templates:
+      decompile: ["jadx", "-d", "{out_dir}", "{target}"]
+
+  apktool:
+    category: static
+    exe: apktool
+    os: [windows, linux]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 900
+    output_format: file
+    install_hint: "https://apktool.org/"
+    templates:
+      decode: ["apktool", "d", "-f", "-o", "{out_dir}", "{target}"]
+
+  syft:
+    category: dependency
+    exe: syft
+    version_args: ["version"]
+    os: [windows, linux]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 600
+    output_format: json
+    install_hint: "https://github.com/anchore/syft"
+    templates:
+      sbom: ["syft", "{target}", "-o", "json={out_file}"]
+
+  grype:
+    category: dependency
+    exe: grype
+    version_args: ["version"]
+    os: [windows, linux]
+    exe_types: [any]
+    privileges: user
+    risk: low
+    approval: auto
+    max_runtime_s: 600
+    output_format: json
+    install_hint: "https://github.com/anchore/grype"
+    templates:
+      scan_sbom: ["grype", "sbom:{sbom_file}", "-o", "json"]
+
+  # ---- Dynamic (emulator / device) — gated ----------------------------------
+  adb:
+    category: dynamic
+    exe: adb
+    version_args: ["version"]
+    os: [windows, linux]
+    exe_types: [any]
+    privileges: user
+    risk: medium
+    approval: manual
+    max_runtime_s: 300
+    output_format: text
+    install_hint: "Android platform-tools (adb)"
+    templates:
+      install:  ["adb", "-s", "{serial}", "install", "-r", "{target}"]
+      logcat:   ["adb", "-s", "{serial}", "logcat", "-d"]
+      pull:     ["adb", "-s", "{serial}", "pull", "{remote}", "{out_dir}"]
+      start:    ["adb", "-s", "{serial}", "shell", "am", "start", "-n", "{component}"]
+
+  frida:
+    category: dynamic
+    exe: frida
+    version_args: ["--version"]
+    os: [windows, linux]
+    exe_types: [any]
+    privileges: user
+    risk: high
+    approval: manual
+    max_runtime_s: 600
+    output_format: text
+    install_hint: "pip install frida-tools (+ frida-server on the emulator)"
+    templates:
+      hook: ["frida", "-U", "-f", "{package}", "-l", "{script}", "--no-pause"]

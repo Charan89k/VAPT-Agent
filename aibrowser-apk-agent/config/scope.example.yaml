@@ -1,0 +1,25 @@
+# Authorization & scope for the AI Browser APK assessment. Copy to config/scope.yaml.
+assessment:
+  name: "OFFPST Testbed 1 - AI Browser (Android APK)"
+  authorized_by: "CERT-In OFFPST 2026"
+  rules_of_engagement: >
+    Isolated VM / Android 10+ emulator only. Non-destructive, benign verification.
+    No account-affecting actions, no data modification, no DoS.
+
+targets:
+  - path: "C:/TLI_OFFPST/AIBrowser/_download/dANTE_extracted/dANTE/AI-Browser-Forge-3.0.0.apk"
+    sha256: null
+    type: "android"
+
+hosts: []
+
+approvals:
+  auto_max_risk: "low"
+  review_requires: true
+  manual_requires: true
+
+forbidden:
+  - "modify_real_user_data"
+  - "real_payment"
+  - "denial_of_service"
+  - "account_takeover_actions"
