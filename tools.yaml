@@ -1,0 +1,519 @@
+# Tool registry for the VAPT AI Assessment Agent (target-agnostic).
+# ModernPaint.exe is the first target this registry is validated against,
+# but every tool below takes exe_path/app_dir/etc. as runtime params, not
+# hardcoded ModernPaint paths - so it's reusable for future targets (see
+# targets/README.md).
+# The orchestrator (Claude) may only ever select a tool BY NAME from this file.
+# The broker (broker/tool_broker.py) is the only thing that reads this file and
+# actually builds/executes a command. Never let the orchestrator construct a
+# free-form shell string — it fills `{params}` placeholders in a template below,
+# and the broker validates those params before substitution.
+#
+# risk: low | medium | high   -> high requires approval: true regardless of the flag below
+# approval: true               -> broker pauses for human sign-off before executing
+
+phase_1_discovery:
+  - name: get_process_info
+    description: "Find the running ModernPaint process (name, PID, path)."
+    command_template: "powershell -NoProfile -Command \"Get-Process | Where-Object {$_.Path -like '*{exe_name}*'} | Select-Object Id,ProcessName,Path | ConvertTo-Json\""
+    params: [exe_name]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: json
+
+  - name: get_file_hash
+    description: "SHA-256 of the supplied executable, for the evidence record."
+    command_template: "powershell -NoProfile -Command \"Get-FileHash -Path '{exe_path}' -Algorithm SHA256 | ConvertTo-Json\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: json
+
+  - name: get_file_properties
+    description: "File size, version info, modification date."
+    command_template: "powershell -NoProfile -Command \"Get-Item '{exe_path}' | Select-Object Length,LastWriteTime,VersionInfo | ConvertTo-Json -Depth 4\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: json
+
+phase_2_static:
+  - name: detect_it_easy
+    description: "Identify executable format, runtime (.NET vs native), packing/signing."
+    command_template: "diec.exe -j \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 60
+    output_format: json
+    required_binary: "diec.exe (Detect It Easy CLI)"
+
+  - name: sigcheck
+    description: "Digital signature / publisher verification."
+    command_template: "powershell -NoProfile -Command \"Get-AuthenticodeSignature -FilePath '{exe_path}' | Format-List * | Out-String\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: text
+
+  - name: list_app_files
+    description: "Enumerate all files in the application directory (DLLs, config, etc.)."
+    command_template: "powershell -NoProfile -Command \"Get-ChildItem -Path '{app_dir}' -Recurse -File | Select-Object FullName,Extension,Length,LastWriteTime | ConvertTo-Json\""
+    params: [app_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: json
+
+  - name: ilspy_decompile
+    description: ".NET decompilation — use only if phase_2 recon confirms .NET runtime."
+    command_template: "ilspycmd \"{exe_path}\" -o \"{output_dir}\""
+    params: [exe_path, output_dir]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 120
+    output_format: files
+    required_binary: "ilspycmd (ILSpy CLI)"
+    condition: "technology == 'dotnet'"
+
+  - name: ghidra_headless_analyze
+    description: "Native binary static analysis — use only if phase_2 recon confirms native (non-.NET) runtime."
+    command_template: "analyzeHeadless \"{project_dir}\" ModernPaintProject -import \"{exe_path}\" -deleteProject"
+    params: [project_dir, exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 900
+    output_format: text
+    required_binary: "Ghidra headless analyzer"
+    condition: "technology == 'native'"
+
+phase_3_dynamic:
+  - name: procmon_start_capture
+    description: "Start Process Monitor capture, filtered to the ModernPaint process."
+    # Start-Process detaches ProcMon (no inherited stdout/stderr pipes), so the broker's
+    # subprocess.run returns instead of hanging on a long-lived child. /WaitForIdle
+    # blocks until the capture is actually running before test cases start.
+    command_template: 'powershell -NoProfile -Command "Start-Process -FilePath Procmon.exe -ArgumentList ''/AcceptEula /Quiet /Minimized /BackingFile \"{pml_path}\"''" && Procmon.exe /WaitForIdle'
+    params: [pml_path]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 60
+    output_format: none
+
+  - name: procmon_stop_and_export
+    description: "Stop capture and export the .PML to a readable CSV for parsing."
+    # Start-Process -Wait: same pipe-inheritance hang as the start step otherwise.
+    command_template: 'powershell -NoProfile -Command "Start-Process -Wait -FilePath Procmon.exe -ArgumentList ''/Terminate''; Start-Process -Wait -FilePath Procmon.exe -ArgumentList ''/OpenLog \"{pml_path}\" /SaveAs \"{csv_path}\"''"'
+    params: [pml_path, csv_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 900  # exporting an unfiltered multi-GB PML takes minutes
+    output_format: csv
+
+  - name: run_dynamic_test_case
+    description: >
+      Run one of the 8 hard-coded MP-DYN input-validation test cases against the
+      application (empty input, special chars, boundary length, invalid numeric,
+      invalid filename, unsupported format, harmless unexpected text, invalid
+      file contents). The orchestrator passes {test_id} and {input_payload};
+      the broker logs the app's observed behaviour (crash / error / accepted).
+    command_template: "python scripts/run_dyn_test.py --test-id {test_id} --exe \"{exe_path}\" --payload-b64 \"{input_payload}\""
+    params: [test_id, exe_path, input_payload]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 60
+    output_format: json
+
+phase_5_storage:
+  - name: read_text_file
+    description: "Read a (bounded) text file's content for local-storage/secret inspection."
+    command_template: "powershell -NoProfile -Command \"Get-Content -Path '{file_path}' -TotalCount 2000 -ErrorAction Stop | Out-String\""
+    params: [file_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 20
+    output_format: text
+
+phase_4_windows_security:
+  - name: accesschk_directory
+    description: "Check effective permissions on the application install directory."
+    command_template: "accesschk64.exe -accepteula -uwdqs \"{app_dir}\""
+    params: [app_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: text
+    required_binary: "AccessChk (Sysinternals)"
+
+  - name: accesschk_registry
+    description: "Check effective permissions on an application registry key."
+    command_template: "accesschk64.exe -accepteula -kuwdqs \"{registry_path}\""
+    params: [registry_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 30
+    output_format: text
+    required_binary: "AccessChk (Sysinternals)"
+
+phase_6_network:
+  - name: tcpview_snapshot
+    description: "Snapshot of active TCP connections associated with the ModernPaint process."
+    command_template: "powershell -NoProfile -Command \"Get-NetTCPConnection | Where-Object {$_.OwningProcess -eq {pid}} | ConvertTo-Json\""
+    params: [pid]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 15
+    output_format: json
+
+  - name: nmap_authorised_scan
+    description: "Service/version scan of a SPECIFIC port on the authorised testbed IP only. NEVER an unscoped or external target."
+    command_template: "nmap -sV -p {port} {authorised_testbed_ip}"
+    params: [port, authorised_testbed_ip]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 120
+    output_format: text
+    scope_restriction: "authorised_testbed_ip MUST be validated against the approved scope list before execution."
+
+  - name: wireshark_capture
+    description: "Capture traffic for a fixed duration to inspect application communication."
+    command_template: "tshark -i {interface} -a duration:{duration_seconds} -w \"{pcap_path}\""
+    params: [interface, duration_seconds, pcap_path]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 180
+    output_format: pcapng
+
+phase_7_dependency:
+  - name: dependency_check
+    description: "Scan for known-vulnerable third-party components."
+    # {propertyfile} carries the NVD API key via a properties file (nvd.api.key),
+    # so the key never lands in the stored command/params. phase7 writes it to a
+    # temp file (deleted after) and passes its path; empty-but-present when no key.
+    command_template: "dependency-check.bat --scan \"{app_dir}\" --format JSON --out \"{output_dir}\" --propertyfile \"{propertyfile}\""
+    params: [app_dir, output_dir, propertyfile]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 300
+    output_format: json
+    required_binary: "OWASP Dependency-Check"
+
+# ============================================================================
+# Overnight build (BUILD_TONIGHT.md Section 6): thick-client + stego suite.
+# Every entry is declarative. The broker checks required_binary only by trying
+# to run it: a missing tool fails cleanly (non-zero exit, logged), it does NOT
+# fabricate a result. The one [P] path that needs NO external binary -
+# lsb_custom_analyze (PIL/numpy) - is backed by a real script and runs tonight.
+# ============================================================================
+
+# --- phase_2_static extensions ---
+phase_2_static_ext:
+  - name: floss_strings
+    description: "Static + obfuscated/stack strings (FLOSS auto-deobfuscates). Reveals hardcoded keys/markers."
+    command_template: "floss --no-color \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "FLOSS (mandiant/flare-floss)"
+
+  - name: radare2_analyze
+    description: "Native static analysis: auto-analyse, imports, strings (aa;ii;iz). Native targets only."
+    command_template: "r2 -q -c \"aa;ii;iz\" \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 300
+    output_format: text
+    required_binary: "radare2 / rizin"
+    condition: "technology == 'native'"
+
+  - name: de4dot_deobfuscate
+    description: ".NET deobfuscation - only if recon confirms .NET and an obfuscator is present."
+    command_template: "de4dot \"{exe_path}\" -o \"{output_path}\""
+    params: [exe_path, output_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 180
+    output_format: files
+    required_binary: "de4dot"
+    condition: "technology == 'dotnet'"
+
+# --- [P] DLL hijacking / binary planting (CWE-427) ---
+phase_5_dll_hijack:
+  - name: dllspy_scan
+    description: "Scan the app's module load / search order for hijackable (plantable) DLLs."
+    command_template: "DLLSpy.exe \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "DLLSpy"
+
+  - name: robber_scan
+    description: "Static scan of an executable for DLL-hijacking candidates (unsafe imports / search order)."
+    command_template: "Robber.exe \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "Robber"
+
+  - name: procmon_dll_search
+    description: >
+      Parse an already-captured ProcMon CSV for the app's DLL search: flag Load Image /
+      CreateFile on *.dll that return NAME NOT FOUND inside a writable directory
+      (plantable -> CWE-427). Uses present ProcMon evidence; needs no new binary.
+    command_template: "python scripts/procmon_dll_search.py --csv \"{csv_path}\" --app-dir \"{app_dir}\" --process \"{process}\""
+    params: [csv_path, app_dir, process]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 120
+    output_format: json
+
+# --- Memory inspection ---
+phase_memory:
+  - name: memory_dump_strings
+    description: >
+      Read the live target process's committed memory (ReadProcessMemory, same-user, no
+      external binary) and grep for secret-like strings (passphrase/key/token). Read-only.
+    command_template: "python scripts/mem_strings.py --pid {pid} --min-len {min_len}"
+    params: [pid, min_len]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 180
+    output_format: json
+
+# --- [P] Steganography / steganalysis (WSL or Linux node; os: any for custom Python) ---
+phase_stego:
+  - name: lsb_custom_analyze
+    description: >
+      [P] Custom LSB steganalysis (PIL/numpy, os: any, no external binary): pull the LSB
+      plane as bytes, compute bit-plane + histogram/entropy stats, and attempt ASCII
+      payload recovery. Proves CWE-311/312 when an embedded known secret is recoverable
+      with no passphrase. Pass --expect "" to only analyse.
+    command_template: "python scripts/lsb_analyze.py --image \"{image}\" --expect \"{expect}\""
+    params: [image, expect]
+    os: any
+    risk: low
+    approval: false
+    timeout_seconds: 120
+    output_format: json
+
+  - name: zsteg_scan
+    description: "[P] LSB steganalysis for PNG/BMP; detects/extracts hidden data (native Ruby gem)."
+    command_template: "zsteg -a \"{image}\""
+    params: [image]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "zsteg (Ruby gem, installed)"
+
+  - name: stegexpose_batch
+    description: "[P] Batch LSB steganalysis (RS / Sample Pairs / Chi-square / Primary Sets)."
+    command_template: "java -jar \"{stegexpose_jar}\" \"{image_dir}\""
+    params: [stegexpose_jar, image_dir]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 300
+    output_format: text
+    required_binary: "StegExpose.jar + Java"
+
+  - name: stegseek_crack
+    description: >
+      [P] Fast dictionary attack on steghide-protected carriers (stegseek 0.6 in the WSL1
+      distro 'vapt'). Weak/crackable passphrase -> CWE-521/916. Pass {image} and {wordlist}
+      as WSL paths (e.g. /mnt/c/TLI_OFFPST/.../carrier.jpg) - the C: drive is mounted at
+      /mnt/c inside the distro.
+    command_template: "wsl -d vapt stegseek \"{image}\" \"{wordlist}\""
+    params: [image, wordlist]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "stegseek (installed in WSL1 distro 'vapt')"
+
+  - name: stegdetect_scan
+    description: "JPEG steganalysis (jsteg / jphide / outguess) via WSL."
+    command_template: "wsl stegdetect \"{image}\""
+    params: [image]
+    os: linux
+    risk: low
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "stegdetect"
+
+  - name: aletheia_detect
+    description: "ML/deep-learning steganalysis + payload estimation (via WSL)."
+    command_template: "wsl aletheia auto \"{image}\""
+    params: [image]
+    os: linux
+    risk: low
+    approval: false
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "Aletheia"
+
+  - name: binwalk_extract
+    description: "Carve appended/embedded files from a carrier (via WSL). Appended-data leakage / hidden files."
+    command_template: "wsl binwalk -e \"{image}\""
+    params: [image]
+    os: linux
+    risk: low
+    approval: false
+    timeout_seconds: 180
+    output_format: text
+    required_binary: "binwalk"
+
+  - name: exiftool_meta
+    description: "Metadata inspection (EXIF / comment fields) for secret/metadata leakage (CWE-212)."
+    command_template: "exiftool \"{image}\""
+    params: [image]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 60
+    output_format: text
+    required_binary: "exiftool"
+
+# --- Crafted-input fuzzing (benign; inside the isolated VM only) ---
+phase_fuzz:
+  - name: craft_carrier
+    description: >
+      Generate a benign crafted/malformed carrier (oversize, truncated header, or an
+      embedded path-traversal output name) into the evidence workspace, for input-handling
+      and extract-path tests. Writes only inside the authorised workspace.
+    command_template: "python scripts/craft_carrier.py --kind {kind} --out \"{out_path}\""
+    params: [kind, out_path]
+    os: any
+    risk: medium
+    approval: false
+    timeout_seconds: 60
+    output_format: json
+
+  - name: run_crafted_input
+    description: >
+      Feed a crafted carrier to the app in the isolated VM and record observed behaviour
+      (reject / accept / crash + exit code). x64dbg attach for crash triage is a separate,
+      approval-gated step.
+    command_template: "python scripts/run_crafted_input.py --test-id {test_id} --exe \"{exe_path}\" --file \"{file_path}\""
+    params: [test_id, exe_path, file_path]
+    os: windows
+    risk: medium
+    approval: false
+    timeout_seconds: 90
+    output_format: json
+
+# ============================================================================
+# Scout-recommended tools (agents/tool_scout.py), integrated after human review +
+# install (2026-11-30). The wide-scan runs the ones whose params resolve; the
+# rest stay available for the research agent / a human to drive. Gates unchanged.
+# ============================================================================
+phase_recommended:
+  - name: ffuf_fuzz
+    description: "Web endpoint/content fuzzing to discover hidden routes / IDOR on the local API."
+    command_template: "ffuf -u http://127.0.0.1:{port}/{fuzz_path} -w \"{wordlist}\" -mc all -o \"{out_json}\" -of json"
+    params: [port, fuzz_path, wordlist, out_json]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 300
+    output_format: json
+    required_binary: "ffuf"
+  - name: sqlmap_scan
+    description: "Automated SQL injection testing of one local API endpoint (benign techniques)."
+    command_template: "sqlmap -u {url} --data {post_data} --batch --level 2 --risk 1 --technique BEUST --flush-session --output-dir \"{out_dir}\""
+    params: [url, post_data, out_dir]
+    os: windows
+    risk: high
+    approval: true
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "sqlmap"
+  - name: nikto_scan
+    description: "Web-server misconfiguration / traversal / disclosure scan of the local server (via WSL)."
+    command_template: "wsl -d vapt nikto -h http://127.0.0.1:{port} -o \"{out_report}\" -Format json"
+    params: [port, out_report]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 600
+    output_format: json
+    required_binary: "nikto"
+  - name: zap_baseline
+    description: "OWASP ZAP baseline DAST of the local web/API surface."
+    command_template: "zap.bat -cmd -quickurl http://127.0.0.1:{port}/ -quickprogress -quickout \"{out_report}\""
+    params: [port, out_report]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 900
+    output_format: text
+    required_binary: "zap.bat"
+  - name: curl_request
+    description: "Scripted HTTP request for deterministic benign API PoCs (GET/paths with no shell metachars)."
+    command_template: "curl -s -X {method} http://127.0.0.1:{port}{path} -o \"{out_file}\" -w {write_fmt}"
+    params: [method, port, path, out_file, write_fmt]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 60
+    output_format: text
+    required_binary: "curl"
+  - name: pebear_inspect
+    description: "PE-bear: inspect binary mitigations (ASLR/DEP/CFG). GUI tool - manual review."
+    command_template: "PE-bear.exe \"{exe_path}\""
+    params: [exe_path]
+    os: windows
+    risk: low
+    approval: false
+    timeout_seconds: 60
+    output_format: none
+    required_binary: "PE-bear.exe"
+  - name: hashcat_crack
+    description: "Offline hash cracking to show weak hashing - only on locally-obtained authorised hashes."
+    command_template: "hashcat -m {hash_mode} -a 0 \"{hash_file}\" \"{wordlist}\" --outfile \"{out_file}\" --potfile-disable"
+    params: [hash_mode, hash_file, wordlist, out_file]
+    os: windows
+    risk: medium
+    approval: true
+    timeout_seconds: 600
+    output_format: text
+    required_binary: "hashcat"
