@@ -1,114 +1,243 @@
-# CERT-In OFFPST — AI VAPT Agent
+# ModernPaint VAPT Agent (CERT-In OFFPST — Testbed 2)
 
-A **Claude-orchestrated vulnerability-assessment agent** for the CERT-In OFFPST 2026
-practical skill test. It discovers an application's attack surface across many
-parameters, validates findings, scores them with **CVSS v4.0**, captures
-reproducible evidence, and emits a report in the **CERT-In OFFPST format**.
+A Claude-orchestrated **thick-client VAPT agent** for the OFFPST **ModernPaint** Windows application.
+It performs executable reconnaissance, drives security tools through a safe broker (including an
+optional **Ghidra** headless pass), scores findings with **CVSS v4.0**, captures evidence, and
+produces a report in the **CERT-In OFFPST format**.
 
-Built to the design in `Security AI Agents` and the **Truth Labs CERT-In VAPT
-7-stage methodology**. See [`PLAN_OF_ACTION.md`](PLAN_OF_ACTION.md) for the full design.
+> **In scope:** `ModernPaint.exe` (Windows x64 thick client) and its runtime behaviour.
+> ModernPaint is a **Kafka client** — dynamic testing needs a Kafka broker running (see below).
 
-> **Scope & ethics.** Run only against assets you are authorized to test, in an
-> **isolated VM**. The agent enforces an explicit scope allowlist and a tool
-> approval broker; it performs no destructive actions, payments, or file
-> modification. This repository builds the *agent*; it does not download or
-> execute the OFFPST testbed binaries for you.
+---
 
-## Architecture
+## Table of contents
+1. [How it works](#how-it-works)
+2. [What it checks](#what-it-checks)
+3. [Prerequisites](#prerequisites)
+4. [Install](#install)
+5. [Get & extract the testbed](#get--extract-the-testbed)
+6. [Run an assessment](#run-an-assessment)
+7. [Multi-environment runs (`run_envs.sh`)](#multi-environment-runs-run_envssh)
+8. [Ghidra integration](#ghidra-integration)
+9. [Dynamic testing & the Kafka dependency](#dynamic-testing--the-kafka-dependency)
+10. [Command reference](#command-reference)
+11. [Output layout](#output-layout)
+12. [Troubleshooting](#troubleshooting)
+13. [Safety & rules of engagement](#safety--rules-of-engagement)
+14. [Tests](#tests)
+
+---
+
+## How it works
 
 ```
-Claude Orchestrator → Policy/Tool Broker → {Recon, Static, Dynamic, Filesystem,
-Network, Dependency, Thick-client} → Evidence/Validation Engine → CVSS v4.0 →
-CERT-In Report (Part 1 + Part 2)
+ Planner (Claude or deterministic)
+        v
+ Policy & Tool Broker   (allowlist . list-arg commands . no shell . timeouts . approval gates . scope)
+        v
+ Analyzers -> static . ghidra . filesystem . dependency . network . dynamic . thick_client
+        v
+ Evidence engine (SHA-256, manifests, timestamped screenshots)
+        v
+ CVSS v4.0 scoring  ->  CERT-In OFFPST report
 ```
 
-Claude *plans*; a deterministic, allowlisted **broker** *executes* (list-form argv,
-no shell, timeouts, scope + approval gates). Discovery, validation, and scoring
-are separate, so a scanner alert or a crash is never auto-promoted to a vuln.
-**Without an API key the agent runs fully on a deterministic planner.**
+The shared core (broker, evidence engine, CVSS v4.0, CERT-In report) is the same proven base used by
+the AI Browser agent. For native binaries the planner runs lightweight Python recon first, then the
+**Ghidra** headless pass, then the remaining analyzers.
+
+---
+
+## What it checks
+
+| Area | Checks |
+|---|---|
+| Executable identification | Architecture, runtime (.NET vs native), Authenticode signature, packing (section entropy) |
+| Static | Missing signature, disabled mitigations (ASLR/DEP/CFG), embedded secrets, cleartext endpoints, dangerous imports |
+| **Ghidra (native)** | Confirms dangerous APIs are actually **referenced** (cross-refs > 0) via a headless analysis + post-script — stronger than an import-table mention |
+| Filesystem | Writable install directory, DLL-search-order hijack |
+| Dependency | Outdated / known-vulnerable bundled components (SBOM via Syft+Grype when present) |
+| Thick-client | Local storage, entitlement/authorization, insecure file handling, IPC, update channel (OWASP Thick-Client ASVS checklist) |
+
+---
+
+## Prerequisites
+
+- **Windows 10/11**; an **isolated VM** for any step that launches the app (dynamic testing).
+- **Python 3.12+**, **pip**, **Git**, **7-Zip**.
+- **Optional:** **Ghidra** (for the native deep-analysis pass), **Docker Desktop** + a **Kafka broker**
+  (for dynamic testing), FLOSS/ILSpy, Sysinternals. The agent uses tools when present and skips them
+  cleanly otherwise.
+
+---
 
 ## Install
 
 ```powershell
-python -m venv .venv; .\.venv\Scripts\Activate.ps1
+git clone https://github.com/Charan89k/VAPT-Agent.git
+cd VAPT-Agent\modernpaint-agent
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-Core deps (`pefile`, `cvss`, `PyYAML`, `Jinja2`) are enough to run the pipeline.
-`anthropic`, `Pillow`, `mss`, `streamlit` are optional enhancements.
+Core deps (`pefile`, `cvss`, `PyYAML`, `Jinja2`) are enough. `anthropic`, `Pillow`, `mss` are optional.
 
-## Quick start
+---
+
+## Get & extract the testbed
+
+Download the OFFPST package from the CERT-In SFTP into an isolated VM, then extract `ModernPaint.exe`
+with the **archive password provided by CERT-In**:
 
 ```powershell
-# 1) See which tools are installed on this host
-python -m certin_vapt.cli list-tools --target-type native
-
-# 2) Prove the pipeline end-to-end (benign placeholder binary)
-python run_demo.py
-
-# 3) Score a CVSS v4.0 vector
-python -m certin_vapt.cli score --vector "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
-
-# 4) Recon any PE (pure-Python, no external tools)
-python -m certin_vapt.cli recon --target C:\path\to\app.exe
+& "C:\Program Files\7-Zip\7z.exe" x "C:\path\to\vpro_confidential.zip" -o"C:\TLI_OFFPST\ModernPaint\_download"
 ```
 
-## Assess a real testbed (in an isolated VM)
+Set the extracted path in `config\scope.yaml` (copy from `config\scope.example.yaml`):
 
-1. Copy `config/scope.example.yaml` → `config/scope.yaml`; set the target `path`
-   and `sha256` (pin the exact binary), and any in-scope `hosts`.
-2. Install the tool subset your target needs
-   (native → Ghidra/WinDbg/Procmon; .NET → ILSpy/dnSpyEx; network → nmap).
-3. Run:
+```yaml
+targets:
+  - path: "C:/TLI_OFFPST/ModernPaint/_download/vpro_confidential/ModernPaint.exe"
+    sha256: null
+    type: "auto"
+```
+
+**Treat the binary as untrusted, deliberately-vulnerable material — only ever run it in the VM.**
+
+---
+
+## Run an assessment
 
 ```powershell
 python -m certin_vapt.cli assess `
-  --target C:\testbed\ModernPaint.exe `
+  --target "C:\TLI_OFFPST\ModernPaint\_download\vpro_confidential\ModernPaint.exe" `
   --scope config\scope.yaml `
   --testbed "Testbed 2 - ModernPaint" `
-  --out out\modernpaint
+  --out out\baseline
 ```
 
-Outputs under `out\modernpaint\`:
-`findings.db` · `evidence\` (per-finding manifests + stamped screenshots) ·
-`tool_output\` · `report\CERTIn_OFFPST_*.md` and `*.html` (print-to-PDF ready).
+Static analysis only **parses** the binary (safe on any box). The report and evidence land under
+`out\baseline\`.
 
-Enable Claude planning: `setx ANTHROPIC_API_KEY "sk-ant-…"` (new shell), set
-`orchestrator.mode: auto` in `config/settings.yaml`.
+---
 
-Optional UI: `streamlit run app/streamlit_app.py`.
+## Multi-environment runs (`run_envs.sh`)
 
-## What it checks ("various parameters")
+Findings are environment-dependent (install location, privilege level, OS, installed tools). The
+bundled runner executes the static assessment across several install-location environments, each into
+its own folder, and prints a finding-count comparison:
 
-| Category | Examples | Engine |
-|---|---|---|
-| Executable identification | arch, runtime (.NET/native), signature, ASLR/DEP/CFG, packing | pure-Python (`pefile`) |
-| Static | missing signature, hard-coded secrets, cleartext HTTP, dangerous APIs | pure-Python + FLOSS/ILSpy/Ghidra |
-| Filesystem | writable install dir, DLL search-order hijack | pure-Python + icacls/AccessChk |
-| Dependency | outdated/known-vulnerable bundled components | watchlist + Syft/Grype |
-| Network | service/TLS exposure of in-scope hosts | nmap |
-| Dynamic | runtime behaviour (gated, manual approval) | Procmon/WinDbg |
-| Thick-client | storage, entitlement, file handling, IPC, updates, memory | OWASP Thick-Client ASVS checklist |
+```powershell
+bash run_envs.sh
+```
 
-Only **Validated/Reproduced** findings are counted as confirmed
-(*NO EVIDENCE = NO COMPLETION*). CVSS severity and business risk are reported
-separately; a local desktop app is scored `AV:L`, never auto-`AV:N`.
+It covers: `env1_static` (default location), `env2_peruser` (per-user install — writable-dir/DLL-hijack
+surface), `env3_programfiles` (admin install; needs an **elevated** terminal), and `env4_fulltooling`
+(whatever analysis tools are installed here). **Re-run the script inside each VM / under each account**
+to cover the Win10-vs-Win11 and admin-vs-non-admin dimensions — that is where extra findings appear.
 
-## Layout
+---
+
+## Ghidra integration
+
+For native targets the agent runs **`analyzeHeadless`** with the `ghidra_scripts\ExtractFindings.py`
+post-script, **waits** for it (up to the configured timeout), and turns Ghidra-confirmed dangerous-API
+cross-references into a finding (with the Ghidra output saved as evidence). It degrades cleanly —
+`skipped` (not installed) or `timeout` records a note, never a fabricated finding.
+
+**Enable it** (Ghidra is not required, but recommended for native depth) by making `analyzeHeadless`
+reachable, one of:
+
+```powershell
+# option A: add Ghidra's support dir to PATH for this shell
+$env:PATH += ";C:\ghidra\support"
+```
+```yaml
+# option B: set an absolute path in config\tool_registry.yaml under tools.ghidra
+  ghidra:
+    path: "C:/ghidra/support/analyzeHeadless.bat"
+```
+
+Tune analysis time with `tools.ghidra.max_runtime_s` (default 1800 s) and the `-analysisTimeoutPerFile`
+value in its template. A 50 MB+ native binary legitimately takes 10–60 minutes in Ghidra — if CPU is
+busy it is progressing, not hung.
+
+---
+
+## Dynamic testing & the Kafka dependency
+
+`ModernPaint.exe` is a **Kafka producer/consumer** and **blocks at startup waiting for a broker on
+`localhost:9092`**. If dynamic testing "hangs near Kafka," that's the cause. Start a local single-node
+broker in the VM first:
+
+```powershell
+docker run -d --name kafka -p 9092:9092 apache/kafka:3.9.0
+```
+```powershell
+# verify it's listening, then launch the app
+Get-NetTCPConnection -LocalPort 9092 -State Listen
+```
+
+With the broker up, the app proceeds and you can observe its traffic. The Kafka link is itself
+assessment-relevant: it uses **PLAINTEXT** (no TLS/SASL) — a cleartext/unauthenticated message bus
+(CWE-319 / CWE-306) worth capturing as a dynamic finding.
+
+> **Note on FLOSS:** on native binaries the agent runs FLOSS for string corroboration. FLOSS is slow
+> on large files; it is capped at 180 s so runs don't appear to hang. The pure-Python recon already
+> extracts strings/secrets, so FLOSS is only corroboration.
+
+---
+
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `python -m certin_vapt.cli assess --target <exe> --scope <yaml> --testbed "..." --out <dir>` | Full assessment into a named folder |
+| `python -m certin_vapt.cli recon --target <exe>` | Pure-Python recon of the binary |
+| `python -m certin_vapt.cli list-tools --target-type native` | Show installed analysis tools |
+| `python -m certin_vapt.cli score --vector "CVSS:4.0/..."` | Score a CVSS v4.0 vector |
+| `bash run_envs.sh` | Run the static assessment across environments and compare counts |
+| `python run_demo.py` | Pipeline demo against a benign placeholder binary |
+
+---
+
+## Output layout
 
 ```
-certin_vapt/
-  config.py models.py db.py util.py           # core
-  scope.py tool_registry.py broker.py         # policy + execution
-  cvss.py evidence.py                          # scoring + evidence
-  recon/pe_recon.py                            # pure-Python recon
-  analyzers/                                    # static, filesystem, dependency,
-                                                #   network, dynamic, thick_client
-  orchestrator/ planner.py agent.py            # Claude/deterministic + loop
-  reporting/ certin_report.py                  # CERT-In format (MD + HTML)
-config/  settings.yaml  tool_registry.yaml  scope.example.yaml
-app/streamlit_app.py   run_demo.py   tests/
+out\<run-name>\
+  findings.db
+  evidence\            # per-finding evidence + manifests (incl. Ghidra output)
+  tool_output\         # captured tool stdout/stderr/artifacts
+  ghidra_proj\         # temporary Ghidra project (auto-created per native run)
+  report\
+    CERTIn_OFFPST_Testbed_2_-_ModernPaint.md
+    CERTIn_OFFPST_Testbed_2_-_ModernPaint.html
 ```
+
+The `out\` folder is git-ignored and never committed.
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Dynamic run "stuck near kafka" | The app needs a Kafka broker on `localhost:9092`. Start one (see above). |
+| Run seems to hang on a native binary | That's the FLOSS corroboration step (now capped at 180 s). Wait for it or install a faster toolset. |
+| Ghidra never runs | `analyzeHeadless` isn't reachable. Add Ghidra's `support` dir to PATH or set `tools.ghidra.path`. |
+| Ghidra "runs forever" | Large native binary = long auto-analysis (10–60 min). Lower `-analysisTimeoutPerFile` / `max_runtime_s`. |
+| A tool shows as not installed | Install it or ignore — the agent records the gap and continues. |
+
+---
+
+## Safety & rules of engagement
+
+- Run only against assets you are authorized to test, inside an **isolated VM**.
+- The agent is **non-destructive**; testing stays on the local/loopback app and broker.
+- Scope is enforced from `config\scope.yaml`. Nothing is submitted to CERT-In by this tool.
+
+---
 
 ## Tests
 
@@ -116,10 +245,5 @@ app/streamlit_app.py   run_demo.py   tests/
 pip install pytest
 pytest -q
 ```
-
-## Limitations
-
-Automated tools cannot find every vulnerability (business-logic and
-context-dependent flaws especially). Treat agent output as a validated starting
-point; apply technical QA and manual verification before submission, and attach
-screenshots stamped with exact date/time + URL/IP as CERT-In requires.
+Covers the CVSS engine, scope/broker safety, and an end-to-end pipeline run (including the Ghidra
+analyzer wiring, which skips cleanly when Ghidra is absent).
