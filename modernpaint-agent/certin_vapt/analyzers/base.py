@@ -57,9 +57,11 @@ AnalyzerFn = Callable[[AnalyzerContext], list[Finding]]
 
 
 def _registry() -> list[tuple[str, AnalyzerFn]]:
-    from . import static_analysis, filesystem, network, dependency, dynamic, thick_client
+    from . import (static_analysis, filesystem, network, dependency, dynamic,
+                   thick_client, ghidra_analysis)
     return [
         ("static", static_analysis.analyze),
+        ("ghidra", ghidra_analysis.analyze),
         ("filesystem", filesystem.analyze),
         ("dependency", dependency.analyze),
         ("network", network.analyze),

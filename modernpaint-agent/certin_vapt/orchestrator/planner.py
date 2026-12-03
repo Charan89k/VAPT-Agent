@@ -11,16 +11,18 @@ import json
 import os
 from typing import Any
 
-_ANALYZER_NAMES = ["static", "filesystem", "dependency", "network", "dynamic", "thickclient"]
+_ANALYZER_NAMES = ["static", "ghidra", "filesystem", "dependency", "network", "dynamic", "thickclient"]
 
 
 class DeterministicPlanner:
     def plan(self, target) -> list[str]:
         t = (target.type or "unknown").lower()
         if t == "dotnet":
+            # managed code: ILSpy-style static; Ghidra (native) not applicable
             order = ["static", "dependency", "filesystem", "network", "dynamic", "thickclient"]
         elif t == "native":
-            order = ["static", "filesystem", "dependency", "network", "dynamic", "thickclient"]
+            # native: Ghidra headless runs right after lightweight static recon
+            order = ["static", "ghidra", "filesystem", "dependency", "network", "dynamic", "thickclient"]
         else:
             order = list(_ANALYZER_NAMES)
         return order
