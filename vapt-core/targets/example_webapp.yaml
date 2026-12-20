@@ -1,0 +1,23 @@
+# Example target profile for a web application. Copy it per engagement.
+# Nothing is sent until allowed_hosts and authorised_by are filled in.
+target_id: example_webapp
+display_name: "Example web application"
+engagement:
+  client: "Example Client Pvt Ltd"
+  authorised_by: "Name, Designation (signed authorisation letter)"
+  authorisation_ref: "SOW-0000"
+scope:
+  allowed_hosts: ["127.0.0.1:8080"]     # host or host:port, exactly as in base_url
+  max_requests: 300
+  min_interval_s: 0.2
+components:
+  - name: webapp
+    type: web_app
+    base_url: "http://127.0.0.1:8080"
+    max_pages: 20
+    sensitive_paths: ["/admin", "/api/users"]
+    extra_urls: ["/search?q=test"]
+  # Ported next (still handled by the testbed agents today):
+  # - name: desktop
+  #   type: windows_exe
+  #   exe_path: "C:\\Path\\App.exe"
